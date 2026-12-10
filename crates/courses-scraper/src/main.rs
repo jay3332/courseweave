@@ -257,8 +257,15 @@ fn scrape_syllabi(
     syllabi_dir: &std::path::Path,
     pool: &rayon::ThreadPool,
 ) -> Result<()> {
-    let existing = syllabi::load_existing_keys()?;
-    info!(existing = existing.len(), "listed CDN syllabi");
+    // Without a CDN bucket configured (a local or personal run), only `--incremental`'s local check skips files.
+    let existing = if std::env::var_os("CDN_S3_ENDPOINT").is_some() {
+        let existing = syllabi::load_existing_keys()?;
+        info!(existing = existing.len(), "listed CDN syllabi");
+        existing
+    } else {
+        info!("no CDN bucket configured; skipping only syllabi already saved locally");
+        std::collections::HashSet::new()
+    };
 
     let tasks = pool.install(|| syllabi::build_tasks(canvas))?;
 

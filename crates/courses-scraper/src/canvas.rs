@@ -13,8 +13,13 @@ pub const SYLLABUS_REGISTRY_COURSE: u32 = 3769;
 #[derive(Debug, Deserialize, Clone)]
 pub struct Module {
     pub name: String,
+    /// Canvas leaves `items` out of a module that has too many to inline, however `include[]=items` is set.
     #[serde(default)]
     pub items: Vec<ModuleItem>,
+    #[serde(default)]
+    pub items_count: u32,
+    #[serde(default)]
+    pub items_url: String,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -118,9 +123,16 @@ impl Canvas {
     }
 
     pub fn list_subcourse_modules(&self, sis_id: &str) -> Result<Vec<Module>> {
-        self.get_all_pages(&format!(
+        let mut modules: Vec<Module> = self.get_all_pages(&format!(
             "{BASE}/courses/sis_course_id:{sis_id}/modules?include[]=items&per_page=20"
-        ))
+        ))?;
+        // A large department's module comes back without its items; read them from the module's own listing.
+        for module in &mut modules {
+            if module.items.is_empty() && module.items_count > 0 && !module.items_url.is_empty() {
+                module.items = self.get_all_pages(&format!("{}?per_page=100", module.items_url))?;
+            }
+        }
+        Ok(modules)
     }
 
     pub fn get_file_meta(&self, api_url: &str) -> Result<FileMeta> {
