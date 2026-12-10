@@ -1,7 +1,7 @@
 <script lang="ts">
   import { UsersRound } from "@lucide/svelte";
   import Popover from "$lib/components/ui/Popover.svelte";
-  import { reservationCodes, reservationSummary } from "$lib/core/reservations";
+  import { reservationCodeNames, reservationParts } from "$lib/core/reservations";
   import type { Section } from "$lib/core/types";
 
   let { section, suffix = "" }: { section: Section; suffix?: string } = $props();
@@ -10,7 +10,8 @@
   const count = $derived(
     section.capacity === undefined ? (reservations.length > 0 ? "Seats" : "") : `${section.capacity}${suffix}`,
   );
-  const codes = $derived(reservationCodes(reservations));
+  const parts = $derived(reservationParts(reservations));
+  const codes = $derived(reservationCodeNames(reservations));
 </script>
 
 {#if reservations.length === 0}
@@ -27,9 +28,29 @@
         {count}<span class="sr-only">, with reserved seats</span>
       </button>
     {/snippet}
-    <p class="text-label-md text-muted">Seat reservations</p>
-    <p class="mt-0.5 text-body-2 text-ink">Reserved seats for {reservationSummary(reservations)}</p>
-    {#if codes}<p class="mt-1.5 text-label-md text-muted">{codes}</p>{/if}
-    <p class="mt-1.5 text-label-md text-muted">From the Schedule of Classes.</p>
+    <p class="text-label-lg text-strong">Seat reservations</p>
+    <!-- The weight is set here because the trigger's row is medium in the narrow layout and regular in the wide one,
+         and the panel would follow it. -->
+    <div class="mt-1 text-body-2 font-normal text-ink">
+      {#if parts.length > 1}
+        <p>Reserved seats for:</p>
+        <ul class="mt-0.5 flex list-disc flex-col gap-0.5 pl-5">
+          {#each parts as part, index (index)}
+            <li>{part}</li>
+          {/each}
+        </ul>
+      {:else}
+        <p>Reserved seats for {parts[0]}</p>
+      {/if}
+    </div>
+    {#if codes.length > 0}
+      <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-label-md">
+        {#each codes as [code, name] (code)}
+          <dt class="text-ink">{code}</dt>
+          <dd class="font-normal text-muted">{name}</dd>
+        {/each}
+      </dl>
+    {/if}
+    <p class="mt-2 border-t border-line pt-2 text-label-md text-muted">From the Schedule of Classes.</p>
   </Popover>
 {/if}

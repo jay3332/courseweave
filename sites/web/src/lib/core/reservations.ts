@@ -41,12 +41,17 @@ const GROUPS: Record<string, string> = {
 
 const LINE = /^(?:Some|All) reservations are for (.+?)(?: in (.+))?$/i;
 
-/** "CIT: College of Engineering, DC: Dietrich College" for the codes in these lines that have known names. */
-export function reservationCodes(lines: string[]): string {
+/** The codes in these lines that have known names, each with its name: [["CIT", "College of Engineering"]]. */
+export function reservationCodeNames(lines: string[]): [code: string, name: string][] {
   const codes = new Set(lines.flatMap((l) => LINE.exec(l.trim())?.[2] ?? []));
   return [...codes]
-    .map((c) => [c, GROUPS[c] ?? departmentName(c)])
-    .filter(([c, name]) => name !== c)
+    .map((c): [string, string] => [c, GROUPS[c] ?? departmentName(c)])
+    .filter(([c, name]) => name !== c);
+}
+
+/** "CIT: College of Engineering, DC: Dietrich College" for the codes in these lines that have known names. */
+export function reservationCodes(lines: string[]): string {
+  return reservationCodeNames(lines)
     .map(([c, name]) => `${c}: ${name}`)
     .join(", ");
 }
@@ -55,10 +60,10 @@ const listJoin = (items: string[]) =>
   items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
 /**
- * Who a section's reserved seats are for, grouped by class: "students in CIT, CFA and DC; first-years in SCS".
+ * Who a section's reserved seats are for, grouped by class: ["students in CIT, CFA and DC", "first-years in SCS"].
  * A line without a group ("Some reservations are for Students") adds "others"; lines in another shape pass through.
  */
-export function reservationSummary(lines: string[]): string {
+export function reservationParts(lines: string[]): string[] {
   const groups = new Map<string, string[]>();
   const loose = new Set<string>();
   const other: string[] = [];
@@ -79,5 +84,10 @@ export function reservationSummary(lines: string[]): string {
   }
   const parts = [...groups].map(([who, where]) => `${who} in ${listJoin(where)}`);
   for (const who of loose) parts.push(groups.has(who) ? `other ${who}` : who);
-  return [...parts, ...other].join("; ");
+  return [...parts, ...other];
+}
+
+/** `reservationParts` on one line: "students in CIT, CFA and DC; first-years in SCS". */
+export function reservationSummary(lines: string[]): string {
+  return reservationParts(lines).join("; ");
 }

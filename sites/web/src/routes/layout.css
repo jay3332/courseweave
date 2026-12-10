@@ -228,7 +228,9 @@
     scrollbar-gutter: stable;
   }
 
-  /* Popover-API floating panels: reset the UA box so positioning is ours. */
+  /* Popover-API floating panels: reset the UA box so positioning is ours. The top layer moves a panel on screen, not
+     in the tree, so it would also take the text alignment of wherever its trigger sits, such as a right-aligned
+     table column. */
   [data-floating][popover] {
     margin: 0;
     padding: 0;
@@ -237,6 +239,7 @@
     overflow: visible;
     background: transparent;
     color: inherit;
+    text-align: start;
   }
 
   /* Display utilities on a panel must not reveal it while closed. */
