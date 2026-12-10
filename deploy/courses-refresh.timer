@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh the CMU Courses catalog twice a week
+
+[Timer]
+# 5:40 am Eastern in winter, 6:40 in summer.
+OnCalendar=Mon,Thu *-*-* 10:40 UTC
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

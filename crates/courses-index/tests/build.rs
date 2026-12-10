@@ -176,6 +176,7 @@ fn options(root: &Path, output: &str) -> Options {
         stellic_user: None,
         dump: None,
         source_date_epoch: None,
+        syllabi_from: None,
     }
 }
 
@@ -197,6 +198,27 @@ fn builds_are_byte_identical() {
         std::fs::read(a.output).unwrap(),
         std::fs::read(b.output).unwrap()
     );
+}
+
+/// A machine without the syllabus files rebuilds the same catalog by carrying their index over from the last one.
+#[test]
+fn the_syllabus_index_carries_over_from_an_earlier_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    inputs(dir.path());
+    let full = build(&options(dir.path(), "a/catalog.sqlite")).unwrap();
+
+    // With the files still there, carrying over would silently hide them.
+    let mut carried = options(dir.path(), "b/catalog.sqlite");
+    carried.syllabi_from = Some(full.output.clone());
+    assert!(build(&carried).is_err());
+
+    std::fs::remove_dir_all(dir.path().join("exported/syllabi")).unwrap();
+    let rebuilt = build(&carried).unwrap();
+    assert_eq!(rebuilt.syllabi, full.syllabi);
+    assert_eq!(rebuilt.version, full.version);
+
+    let without = build(&options(dir.path(), "c/catalog.sqlite")).unwrap();
+    assert_eq!(without.syllabi, 0);
 }
 
 #[test]

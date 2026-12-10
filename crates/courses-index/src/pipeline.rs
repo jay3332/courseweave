@@ -40,6 +40,9 @@ pub struct Options {
     pub dump: Option<PathBuf>,
     /// The build time, in seconds since 1970 (`SOURCE_DATE_EPOCH`). Without it, the newest input timestamp.
     pub source_date_epoch: Option<i64>,
+    /// An earlier catalog to copy the `syllabi/<NN>` documents from, for a machine that holds the other inputs but
+    /// not the syllabus files (the index needs their sizes and contents). Only when `exported/syllabi` is absent.
+    pub syllabi_from: Option<PathBuf>,
 }
 
 /// One document's versions, serialized.
@@ -134,6 +137,27 @@ fn select(configs: Vec<TermConfig>, only: &[String]) -> Result<Vec<TermConfig>> 
         .into_iter()
         .filter(|c| only.contains(&c.id))
         .collect())
+}
+
+/// Copies the member-only `syllabi/<NN>` documents of an earlier catalog as they are, returning how many entries
+/// they list.
+fn carry_syllabi(from: &Path, docs: &mut Docs) -> Result<usize> {
+    let reader = courses_catalog::Reader::open(from)?;
+    let mut entries = 0;
+    for (name, audience) in reader.document_names()? {
+        if !name.starts_with("syllabi/") || audience != courses_catalog::Audience::Member {
+            continue;
+        }
+        let courses_catalog::Lookup::Found(doc) = reader.document(&name, true)? else {
+            continue;
+        };
+        let json = courses_catalog::gunzip(&doc.gzip)?;
+        let lists: BTreeMap<String, Vec<serde_json::Value>> = serde_json::from_slice(&json)
+            .with_context(|| format!("reading {name} from {}", from.display()))?;
+        entries += lists.values().map(Vec::len).sum::<usize>();
+        docs.raw(name, None, Some(json));
+    }
+    Ok(entries)
 }
 
 pub fn build(opts: &Options) -> Result<Summary> {
@@ -281,6 +305,15 @@ pub fn build(opts: &Options) -> Result<Summary> {
     for (prefix, chunk) in syllabi::index(&scan.files) {
         docs.member(format!("syllabi/{prefix}"), &chunk)?;
     }
+    let mut syllabus_entries = scan.files.len();
+    if let Some(from) = &opts.syllabi_from {
+        if !scan.files.is_empty() {
+            bail!(
+                "--syllabi-from copies an earlier catalog's syllabus index, but exported/syllabi has files to index"
+            );
+        }
+        syllabus_entries = carry_syllabi(from, &mut docs)?;
+    }
     for (term, list) in &exams {
         docs.split(format!("finals/{term}"), &finals::redacted(list), list)?;
     }
@@ -350,7 +383,7 @@ pub fn build(opts: &Options) -> Result<Summary> {
             "generatedAt": t.generated_at,
         }))).collect::<BTreeMap<_, _>>(),
         "catalog": { "courses": catalog.entries.len(), "socDetailsFetchedAt": catalog.fetched_at },
-        "syllabi": { "entries": scan.files.len(), "skipped": scan.skipped.len() },
+        "syllabi": { "entries": syllabus_entries, "skipped": scan.skipped.len() },
         "finals": exams.iter().map(|(t, l)| (t.clone(), l.len())).collect::<BTreeMap<_, _>>(),
         "fce": fce_summary,
         "programs": programs_summary,
@@ -373,7 +406,7 @@ pub fn build(opts: &Options) -> Result<Summary> {
             .map(|t| (t.term.id.clone(), t.courses.len(), t.section_count()))
             .collect(),
         catalog_courses: catalog.entries.len(),
-        syllabi: scan.files.len(),
+        syllabi: syllabus_entries,
         finals: exams.iter().map(|(t, l)| (t.clone(), l.len())).collect(),
         fce_documents: fce_summary.as_ref().map_or(0, |s| s.documents),
         program_documents: programs_summary.as_ref().map_or(0, |s| s.documents),

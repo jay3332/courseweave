@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh the CMU Courses catalog from the public Schedule of Classes
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/courses
+ExecStart=%h/courses/refresh.sh

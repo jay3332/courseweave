@@ -17,9 +17,14 @@ ssh "$host" 'mkdir -p ~/courses/bin ~/courses/catalog ~/courses/data ~/courses/b
 tar --no-xattrs -C "$root/deploy/out" -czf - site | ssh "$host" 'rm -rf ~/courses/site.new && mkdir ~/courses/site.new && tar -C ~/courses/site.new --strip-components=1 -xzf -'
 ssh "$host" 'cat > ~/courses/bin/courses-web-api.new && chmod +x ~/courses/bin/courses-web-api.new' < "$root/deploy/out/courses-web-api"
 ssh "$host" 'cat > ~/courses/catalog/catalog.sqlite.new' < "$catalog"
-tar --no-xattrs -C "$root/deploy" -czf - courses.env secrets.env.example backup.py | ssh "$host" 'tar -C ~/courses -xzf -'
+# The scraper and the catalog builder, for the server's own refresh (refresh.sh, courses-refresh.timer).
+for tool in courses-scraper courses-index; do
+  [ -f "$root/deploy/out/$tool" ] || continue
+  ssh "$host" "cat > ~/courses/bin/$tool.new && chmod +x ~/courses/bin/$tool.new && mv ~/courses/bin/$tool.new ~/courses/bin/$tool" < "$root/deploy/out/$tool"
+done
+tar --no-xattrs -C "$root/deploy" -czf - courses.env secrets.env.example backup.py refresh.sh | ssh "$host" 'tar -C ~/courses -xzf -'
 tar --no-xattrs -C "$root/deploy" -czf - courses.service courses-backup.service courses-backup.timer \
-  | ssh "$host" 'tar -C ~/.config/systemd/user -xzf -'
+  courses-refresh.service courses-refresh.timer | ssh "$host" 'tar -C ~/.config/systemd/user -xzf -'
 
 ssh "$host" 'set -e
 cd ~/courses
