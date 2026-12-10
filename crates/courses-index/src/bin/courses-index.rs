@@ -45,10 +45,10 @@ enum Command {
         #[arg(long)]
         dump: Option<PathBuf>,
 
-        /// Copy the syllabus index from this earlier catalog, where the syllabus files themselves aren't on hand
-        /// (exported/syllabi must be absent).
+        /// Copy the documents whose inputs are absent (the syllabus index without exported/syllabi, the degree
+        /// programs without their Stellic exports) from this earlier catalog.
         #[arg(long)]
-        syllabi_from: Option<PathBuf>,
+        carry_from: Option<PathBuf>,
     },
 }
 
@@ -68,7 +68,7 @@ fn main() -> Result<()> {
             terms,
             stellic_user,
             dump,
-            syllabi_from,
+            carry_from,
         } => {
             let source_date_epoch = std::env::var("SOURCE_DATE_EPOCH")
                 .ok()
@@ -84,7 +84,7 @@ fn main() -> Result<()> {
                 stellic_user,
                 dump,
                 source_date_epoch,
-                syllabi_from,
+                carry_from,
             })?;
             for (id, courses, sections) in &summary.terms {
                 println!("{id}: {courses} courses, {sections} sections");

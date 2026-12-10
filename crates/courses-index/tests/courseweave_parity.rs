@@ -206,7 +206,7 @@ fn semester_documents_match_courseweave() {
         stellic_user: None,
         dump: Some(out.path().join("dump")),
         source_date_epoch: None,
-        syllabi_from: None,
+        carry_from: None,
     })
     .unwrap();
     println!("built in {:.2?}", start.elapsed());

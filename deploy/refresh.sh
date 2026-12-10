@@ -9,10 +9,12 @@ cd "$HOME/courses"
 # Every term the registrar lists. Past terms are read once; reservations are re-read a slice at a time.
 EXPORT_ROOT=inputs/exported bin/courses-scraper --mode soc --soc-catalog
 
-# The syllabus files aren't on the server, so their index is carried over from the catalog being replaced.
+# The syllabus files and the degree-program exports aren't on the server (the first are large, the second take about
+# a gigabyte of memory to parse), so their documents are carried over from the catalog being replaced. One thread
+# keeps the rest of the build near 500 MB.
 rm -f catalog/catalog.sqlite.new
-bin/courses-index build --exported inputs/exported --data inputs/data \
-  --output catalog/catalog.sqlite.new --syllabi-from catalog/catalog.sqlite
+RAYON_NUM_THREADS=1 bin/courses-index build --exported inputs/exported --data inputs/data \
+  --output catalog/catalog.sqlite.new --carry-from catalog/catalog.sqlite
 
 # A capture of a broken or half-served page would shrink the catalog: keep the old one and fail loudly instead.
 old=$(stat -c %s catalog/catalog.sqlite)

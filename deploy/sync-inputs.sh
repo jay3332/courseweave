@@ -1,7 +1,7 @@
 #!/bin/sh
 # Copies what the server's refresh (deploy/refresh.sh) builds the catalog from: data/ and the scraper's output, minus
-# the syllabus files and the scraping account's own enrollment state (deploy/stage_inputs.py). Run it after a
-# signed-in scrape (Stellic sections, programs) so the server rebuilds from it.
+# the syllabus files, the degree-program exports and the scraping account's own enrollment state
+# (deploy/stage_inputs.py). Run it after a signed-in scrape of Stellic sections so the server rebuilds from it.
 #   EXPORTED_ROOT=path/to/exported deploy/sync-inputs.sh
 set -eu
 export COPYFILE_DISABLE=1

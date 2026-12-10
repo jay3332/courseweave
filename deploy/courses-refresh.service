@@ -6,3 +6,6 @@ After=network-online.target
 Type=oneshot
 WorkingDirectory=%h/courses
 ExecStart=%h/courses/refresh.sh
+# The server is shared and short on memory. The build peaks near 500 MB; past this the refresh is stopped (the old
+# catalog stays) rather than pushing other services out.
+MemoryMax=600M

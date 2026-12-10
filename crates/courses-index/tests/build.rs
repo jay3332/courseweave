@@ -176,7 +176,7 @@ fn options(root: &Path, output: &str) -> Options {
         stellic_user: None,
         dump: None,
         source_date_epoch: None,
-        syllabi_from: None,
+        carry_from: None,
     }
 }
 
@@ -206,11 +206,12 @@ fn the_syllabus_index_carries_over_from_an_earlier_catalog() {
     let dir = tempfile::tempdir().unwrap();
     inputs(dir.path());
     let full = build(&options(dir.path(), "a/catalog.sqlite")).unwrap();
-
-    // With the files still there, carrying over would silently hide them.
     let mut carried = options(dir.path(), "b/catalog.sqlite");
-    carried.syllabi_from = Some(full.output.clone());
-    assert!(build(&carried).is_err());
+    carried.carry_from = Some(full.output.clone());
+
+    // With the files there, they are indexed as usual and nothing is carried twice.
+    let both = build(&carried).unwrap();
+    assert_eq!(both.version, full.version);
 
     std::fs::remove_dir_all(dir.path().join("exported/syllabi")).unwrap();
     let rebuilt = build(&carried).unwrap();

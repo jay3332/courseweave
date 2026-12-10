@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Stages the scraper's output for the server: everything the catalog builder reads except the syllabus files, with
-the per-student state Stellic adds to section lists (what the scraping account is enrolled in, plans or may register
-for) removed. The builder never reads those fields.
+"""Stages the scraper's output for the server: everything the catalog builder reads except the syllabus files and the
+degree-program exports (the server carries those documents over, `courses-index build --carry-from`), with the
+per-student state Stellic adds to section lists (what the scraping account is enrolled in, plans or may register for)
+removed. The builder never reads those fields.
 
     stage_inputs.py <exported root> <destination>
 """
@@ -44,6 +45,9 @@ def main():
         relative = os.path.relpath(directory, source)
         if relative == ".":
             subdirs[:] = [d for d in subdirs if d != "syllabi"]
+        elif os.sep not in relative:
+            # <account>/programs
+            subdirs[:] = [d for d in subdirs if d != "programs"]
         os.makedirs(os.path.join(dest, relative), exist_ok=True)
         for name in files:
             if name == ".DS_Store":
