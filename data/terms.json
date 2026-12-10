@@ -103,8 +103,7 @@
       {
         "type": "stellic",
         "role": "supplement",
-        "lyear": 1,
-        "sem": 1,
+        "dir": "stellic-terms/F26",
         "optional": true,
         "addMissingSections": false
       }
