@@ -10,7 +10,7 @@
   import type { Course } from "$lib/core/types";
   import Tooltip from "$lib/components/ui/Tooltip.svelte";
   import { fceSummary } from "./data.svelte";
-  import { fceSample } from "./fce-sample";
+  import { COURSE_RATING_HELP, fceSample } from "./fce-sample";
   import SaveButton from "./SaveButton.svelte";
   import WorkloadMeter from "./WorkloadMeter.svelte";
 
@@ -157,7 +157,7 @@
   <span class="col-rating pt-px text-right text-body-2">
     {#if showFce}
       {#if stats?.courseRate != null}
-        <Tooltip text={["Overall course rating from FCEs, 1 to 5", sample].filter(Boolean).join("\n")} placement="top-end">
+        <Tooltip text={[COURSE_RATING_HELP, sample].filter(Boolean).join("\n")} placement="top-end">
           {#snippet trigger(props)}
             <a
               {...props}

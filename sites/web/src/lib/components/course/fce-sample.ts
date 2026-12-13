@@ -1,5 +1,8 @@
 // How many evaluations a course's recent FCE numbers average, for the tooltips on its hours and rating.
 
+/** What a course rating is, the first line of its tooltip wherever a list or card shows one. */
+export const COURSE_RATING_HELP = "Overall course rating from FCEs, 1 to 5";
+
 /**
  * "Averaged from 21 responses over 4 semesters"; without a response count (older FCE exports lack one), only the
  * semesters.
