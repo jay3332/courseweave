@@ -7,6 +7,7 @@
   import { CalendarArrowDown, TriangleAlert } from "@lucide/svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import { download } from "$lib/components/ui/download";
+  import { codeLink } from "$lib/components/ui/styles";
   import type { FinalExam } from "$lib/api/types";
   import type { RegistrarFinal } from "$lib/data";
   import { courseColorStyle } from "$lib/core/colors";
@@ -50,6 +51,7 @@
     );
   }
 
+  // The line under an exam that isn't for the student's own section; that section is named beside the course.
   const NOTE = {
     section: "",
     course: "Same exam for every section",
@@ -79,25 +81,46 @@
     {/if}
     <ul class="divide-y divide-line rounded-card border border-line bg-surface">
       {#each sorted as f (f.courseId)}
-        <li class="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2.5" style={courseColorStyle(f.color)}>
-          <span aria-hidden="true" class="course-swatch h-4 w-1 shrink-0 rounded-full"></span>
-          <a href={coursePath(f.code, termId)} class="tabular code-column text-label-lg text-strong hover:underline"
-            >{f.code}</a
+        <!-- A row with room (36rem inside its padding) holds the course, when and where on one line. A narrower one
+             keeps the course and its section together, with where at the end of that line, and moves when onto the
+             next. -->
+        <li class="@container px-3 py-2.5" style={courseColorStyle(f.color)}>
+          <div
+            class="grid grid-cols-[auto_auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 @xl:grid-cols-[auto_minmax(7rem,auto)_minmax(0,1fr)_auto]"
           >
-          {#if f.exam}
-            <span class="min-w-0 flex-1 basis-48 text-body-2 text-ink">
-              {examDay(f.exam.date)}, {formatTimeRange(f.exam.start, f.exam.end)}
-              {#if f.exam.mode === "Cancelled"}<span class="text-muted">(cancelled)</span>{/if}
+            <span aria-hidden="true" class="course-swatch col-start-1 row-start-1 h-4 w-1 self-center rounded-full"></span>
+            <span class="col-start-2 row-start-1 flex items-baseline gap-1.5 whitespace-nowrap">
+              <a href={coursePath(f.code, termId)} class="{codeLink} text-label-lg">{f.code}</a>
+              {#if f.sectionLabel}<span class="text-body-2 text-ink">{f.sectionLabel}</span>{/if}
             </span>
-            <span class="shrink-0 text-label-md font-normal {hasRoom(f.exam) ? 'text-ink' : 'text-muted'}">
-              {f.exam.mode === "Remote" ? "Remote" : (f.exam.location ?? "Room to be announced")}
-            </span>
-            <span class="w-full pl-[5.75rem] text-label-md font-normal text-muted">
-              {f.match === "section" ? `Section ${f.exam.section ?? ""}` : NOTE[f.match]}
-            </span>
-          {:else}
-            <span class="min-w-0 flex-1 basis-48 text-body-2 text-muted">{NOTE[f.match]}</span>
-          {/if}
+            {#if f.exam}
+              {@const room = hasRoom(f.exam) ? "text-ink" : "text-muted"}
+              <span
+                class="col-span-2 col-start-2 row-start-2 text-body-2 text-ink @xl:col-span-1 @xl:col-start-3 @xl:row-start-1"
+              >
+                {examDay(f.exam.date)}, {formatTimeRange(f.exam.start, f.exam.end)}
+                {#if f.exam.mode === "Cancelled"}<span class="text-muted">(cancelled)</span>{/if}
+              </span>
+              <span
+                class="col-start-3 row-start-1 justify-self-end text-right text-label-md font-normal @xl:col-start-4 {room}"
+              >
+                {f.exam.mode === "Remote" ? "Remote" : (f.exam.location ?? "Room to be announced")}
+              </span>
+              {#if NOTE[f.match]}
+                <span
+                  class="col-span-2 col-start-2 row-start-3 text-label-md font-normal text-muted @xl:col-start-3 @xl:row-start-2"
+                >
+                  {NOTE[f.match]}
+                </span>
+              {/if}
+            {:else}
+              <span
+                class="col-span-2 col-start-2 row-start-2 text-body-2 text-muted @xl:col-span-1 @xl:col-start-3 @xl:row-start-1"
+              >
+                {NOTE[f.match]}
+              </span>
+            {/if}
+          </div>
         </li>
       {/each}
     </ul>

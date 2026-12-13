@@ -154,9 +154,10 @@
                 {#each matches.slice(0, limit) as row (`${row.exam.courseId}-${row.exam.section}`)}
                   <tr>
                     <td>
-                      <a href={coursePath(row.exam.code, termId)} class={codeLink}
-                        >{row.exam.code}{row.exam.section ? ` ${row.exam.section}` : ""}</a
-                      >
+                      <span class="flex items-baseline gap-1.5 whitespace-nowrap">
+                        <a href={coursePath(row.exam.code, termId)} class={codeLink}>{row.exam.code}</a>
+                        {#if row.sectionLabel}<span>{row.sectionLabel}</span>{/if}
+                      </span>
                       <span class="block max-w-56 truncate text-label-md font-normal text-muted" title={row.courseTitle}
                         >{row.courseTitle}</span
                       >

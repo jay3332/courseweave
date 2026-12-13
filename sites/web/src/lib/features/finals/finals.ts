@@ -3,9 +3,11 @@
 // Times are Pittsburgh wall-clock time: a date (YYYY-MM-DD) and minutes after midnight.
 import type { FinalExam } from "../../api/types.ts";
 import type { RegistrarFinal } from "../../data/documents.ts";
+import { sectionLabel } from "../../core/blocks.ts";
 import { easternOffsetHours, escapeText, foldLine } from "../../core/ics.ts";
 import { codeOf } from "../../core/requisite-format.ts";
 import type { ResolvedEntry } from "../../core/state/schedule-view.ts";
+import type { Section } from "../../core/types.ts";
 
 /** One exam, from either source, in Pittsburgh time. */
 export interface Exam {
@@ -30,6 +32,8 @@ export interface MyFinal {
   color: number;
   /** The exam, when one was found. */
   exam: Exam | null;
+  /** The exam's section as the schedule names it ("Lec 1", "Sec A") when it is the student's own; else null. */
+  sectionLabel: string | null;
   /**
    * section: the registrar lists the student's section; course: every section has the same exam; sio: from the
    * student's SIO calendar; pick: choose a section first; none: no exam listed for this course or section.
@@ -69,6 +73,20 @@ export function fromRegistrar(f: RegistrarFinal): Exam {
     mode: f.mode,
     source: "registrar",
   };
+}
+
+/**
+ * The section an exam is listed for, as schedules name it: "Lec 1", "Rec A" or "Sec A" from the course's sections,
+ * and "Sec" with the registrar's name when the semester has no such section. Null for an exam without a section (an
+ * SIO import).
+ */
+export function examSectionLabel(
+  exam: Pick<Exam, "section">,
+  sections: readonly Section[] = [],
+): string | null {
+  if (exam.section === null) return null;
+  const section = sections.find((s) => s.name === exam.section);
+  return section === undefined ? `Sec ${exam.section}` : sectionLabel(section);
 }
 
 /** Pittsburgh date and minutes for an RFC 3339 instant. */
@@ -135,8 +153,14 @@ function matchOne(
     title: e.course.title,
     color: e.entry.color,
   };
+  // Only the student's own section is named; a shared exam is every section's, and an import has none.
   const found = (exam: Exam | null, match: MyFinal["match"]): MyFinal =>
-    Object.assign(base, { exam, match });
+    Object.assign(base, {
+      exam,
+      match,
+      sectionLabel:
+        exam !== null && match === "section" ? examSectionLabel(exam, e.course.sections) : null,
+    });
   const exact =
     listed.find((f) => f.section === e.section?.name) ??
     listed.find((f) => e.child !== null && f.section === e.child.name);

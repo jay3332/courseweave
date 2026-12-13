@@ -6,7 +6,15 @@ import { indexTerm } from "../../core/data.ts";
 import { resolveEntries } from "../../core/state/schedule-view.ts";
 import type { ScheduleEntry } from "../../core/state/store.ts";
 import type { Course, Day, Section, TermData } from "../../core/types.ts";
-import { examDay, finalWarnings, finalsIcs, fromSio, matchFinals, type MyFinal } from "./finals.ts";
+import {
+  examDay,
+  examSectionLabel,
+  finalWarnings,
+  finalsIcs,
+  fromSio,
+  matchFinals,
+  type MyFinal,
+} from "./finals.ts";
 import { filterFinals, finalRows, sortFinals } from "./finals-table.ts";
 
 const sec = (name: string, parent: string | null = null, days: Day[] = [1, 3]): Section => ({
@@ -45,6 +53,8 @@ const data: TermData = {
     course("21127", [sec("1"), sec("2")]),
     course("76101", [sec("A"), sec("B")]),
     course("98012", [sec("A")]),
+    // A section that stands alone, with no lecture number.
+    course("97128", [{ ...sec("A"), kind: "section" }]),
   ],
 };
 const term = indexTerm(data);
@@ -91,6 +101,34 @@ describe("matchFinals", () => {
       ["21-127", "course", "2026-12-09"],
       ["76-101", "none", null],
     ]);
+    // A shared exam belongs to no one section.
+    expect(mine.map((f) => f.sectionLabel)).toEqual(["Lec 2", null, null]);
+  });
+
+  it("names the student's section as schedules do", () => {
+    const finals = [
+      exam("15122", "B", "2026-12-08", 510),
+      exam("97128", "A", "2026-12-09", 510),
+      exam("21127", "1", "2026-12-10", 510),
+      exam("21127", "2", "2026-12-11", 510),
+    ];
+    const mine = matchFinals(
+      resolved([entry("15122", "2", "B"), entry("97128", "A"), entry("21127", "1")]),
+      finals,
+    );
+    expect(mine.map((f) => [f.code, f.match, f.sectionLabel])).toEqual([
+      ["15-122", "section", "Rec B"],
+      ["97-128", "section", "Sec A"],
+      ["21-127", "section", "Lec 1"],
+    ]);
+  });
+
+  it("calls a section the semester doesn't have a section, and an import's nothing", () => {
+    const sections = term.courseById.get("15122")?.sections;
+    expect(examSectionLabel({ section: "1" }, sections)).toBe("Lec 1");
+    expect(examSectionLabel({ section: "W" }, sections)).toBe("Sec W");
+    expect(examSectionLabel({ section: "W" })).toBe("Sec W");
+    expect(examSectionLabel({ section: null }, sections)).toBeNull();
   });
 
   it("asks for a section when exams differ by section, and uses the SIO import when the registrar has none", () => {
@@ -118,6 +156,7 @@ const mine = (code: string, date: string, start: number): MyFinal => ({
   title: code,
   color: 0,
   match: "section",
+  sectionLabel: "Lec 1",
   exam: {
     courseId: code.replace("-", ""),
     code,
@@ -199,6 +238,16 @@ describe("the registrar's table", () => {
     ],
     (id) => term.courseById.get(id),
   );
+
+  it("names each exam's section, and finds it by that name", () => {
+    expect(rows.map((r) => r.sectionLabel)).toEqual(["Lec 1", "Lec 1", "Lec A"]);
+    const unknown = finalRows([exam("99999", "R", "2026-12-07", 510)], (id) =>
+      term.courseById.get(id),
+    );
+    expect(unknown.map((r) => r.sectionLabel)).toEqual(["Sec R"]);
+    expect(filterFinals(rows, "76-101 lec a").map((r) => r.exam.code)).toEqual(["76-101"]);
+    expect(filterFinals(rows, "76-101 rec")).toEqual([]);
+  });
 
   it("finds courses by number, title and instructor, within departments", () => {
     const codes = (q: string, depts: string[] = []) =>

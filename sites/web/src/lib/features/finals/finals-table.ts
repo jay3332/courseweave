@@ -1,12 +1,15 @@
 // The registrar's final exam table: rows with the catalog's titles, search, department filter and sorting.
+import type { Section } from "../../core/types.ts";
 import type { RegistrarFinal } from "../../data/documents.ts";
-import { examMinutes, fromRegistrar, type Exam } from "./finals.ts";
+import { examMinutes, examSectionLabel, fromRegistrar, type Exam } from "./finals.ts";
 
 /** A row of the registrar's table: the exam with the catalog's title and department for search and filters. */
 export interface FinalRow {
   exam: Exam;
   /** The course's full title when the semester has it, else the registrar's abbreviation. */
   courseTitle: string;
+  /** The exam's section as schedules name it ("Lec 1", "Sec A"). */
+  sectionLabel: string | null;
   /** Department code, such as "CS". */
   dept: string | null;
   instructors: string[];
@@ -14,20 +17,27 @@ export interface FinalRow {
 
 export function finalRows(
   finals: readonly RegistrarFinal[],
-  courseOf: (courseId: string) => { title: string; dept: string } | undefined,
+  courseOf: (
+    courseId: string,
+  ) => { title: string; dept: string; sections?: readonly Section[] } | undefined,
 ): FinalRow[] {
   return finals.map((f) => {
     const course = courseOf(f.courseId);
+    const exam = fromRegistrar(f);
     return {
-      exam: fromRegistrar(f),
+      exam,
       courseTitle: course?.title ?? f.title,
+      sectionLabel: examSectionLabel(exam, course?.sections),
       dept: course?.dept ?? null,
       instructors: f.instructors,
     };
   });
 }
 
-/** Rows matching every word of `query` (course number, title, instructor or room) and one of `depts` when given. */
+/**
+ * Rows matching every word of `query` (course number, section as shown, title, instructor or room) and one of
+ * `depts` when given.
+ */
 export function filterFinals(
   rows: readonly FinalRow[],
   query: string,
@@ -40,6 +50,7 @@ export function filterFinals(
       r.exam.courseId,
       r.exam.code,
       `${r.exam.courseId}${r.exam.section ?? ""}`,
+      r.sectionLabel ?? "",
       r.exam.title,
       r.courseTitle,
       r.exam.location ?? "",
