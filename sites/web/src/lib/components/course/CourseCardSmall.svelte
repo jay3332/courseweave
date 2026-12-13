@@ -1,9 +1,10 @@
 <script lang="ts">
   // The Figma's small course card, for saved courses and the record's courses taken and in progress: code and title
-  // (the whole card links to the course), department, friends taking it, then units and FCE hours. `children` adds
-  // lines above the units (meeting times), `footer` controls under them (a grade).
-  import { Clock, Coins, SquareArrowOutUpRight } from "@lucide/svelte";
+  // (the whole card links to the course), department, friends taking it, then units, FCE hours and course rating.
+  // `children` adds lines above the units (meeting times), `footer` controls under them (a grade).
+  import { Clock, Coins, SquareArrowOutUpRight, Star } from "@lucide/svelte";
   import { departmentName } from "$lib/core/departments";
+  import { formatRating } from "$lib/core/fce";
   import { codeOf } from "$lib/core/requisite-format";
   import { coursePath } from "$lib/core/routes";
   import type { Snippet } from "svelte";
@@ -52,7 +53,9 @@
     if (entry?.unitsMax !== undefined) return `${entry.units ?? 0}\u2013${entry.unitsMax} units`;
     return entry === undefined ? "" : "Variable units";
   });
-  const hours = $derived(fceSummary().value?.courses.get(courseId)?.hours ?? null);
+  const stats = $derived(fceSummary().value?.courses.get(courseId));
+  const hours = $derived(stats?.hours ?? null);
+  const rating = $derived(stats?.courseRate ?? null);
   const href = $derived(coursePath(code, termId));
 </script>
 
@@ -86,6 +89,14 @@
       <span aria-hidden="true" class="h-4 w-px bg-line-strong"></span>
       <span class="inline-flex items-center gap-1"
         ><Clock aria-hidden="true" class="size-[18px]" /><span class="tabular">{hours.toFixed(1)}</span> hrs/week</span
+      >
+    {/if}
+    {#if rating !== null}
+      {#if units || hours !== null}<span aria-hidden="true" class="h-4 w-px bg-line-strong"></span>{/if}
+      <span class="inline-flex items-center gap-1"
+        ><Star aria-hidden="true" class="size-[18px] fill-current p-px" /><span class="tabular"
+          >{formatRating(rating)}</span
+        ><span class="sr-only"> of 5 course rating</span></span
       >
     {/if}
   </p>
