@@ -15,7 +15,7 @@
   import type { ResolvedEntry } from "$lib/core/state/schedule-view";
   import { formatTimeRange } from "$lib/core/time";
   import { fileName } from "$lib/features/schedules/planner";
-  import { examDay, finalWarnings, finalsIcs, hasRoom, matchFinals, type Exam } from "./finals";
+  import { examDay, examRooms, finalWarnings, finalsIcs, hasRoom, matchFinals, type Exam } from "./finals";
 
   let {
     entries,
@@ -104,7 +104,11 @@
               <span
                 class="col-start-3 row-start-1 justify-self-end text-right text-label-md font-normal @xl:col-start-4 {room}"
               >
-                {f.exam.mode === "Remote" ? "Remote" : (f.exam.location ?? "Room to be announced")}
+                {f.exam.mode === "Remote"
+                  ? "Remote"
+                  : f.exam.location === null
+                    ? "Room to be announced"
+                    : examRooms(f.exam.location)}
               </span>
               {#if NOTE[f.match]}
                 <span

@@ -18,7 +18,7 @@
   import { coursePath } from "$lib/core/routes";
   import type { ResolvedEntry } from "$lib/core/state/schedule-view";
   import { formatTime } from "$lib/core/time";
-  import { examDay, hasRoom } from "./finals";
+  import { examDay, examRooms, hasRoom } from "./finals";
   import { filterFinals, finalRows, sortFinals } from "./finals-table";
   import MyFinals from "./MyFinals.svelte";
   import SioImport from "./SioImport.svelte";
@@ -168,7 +168,9 @@
                     <td class="min-w-36 {hasRoom(row.exam) ? '' : 'text-muted'}">
                       {row.exam.mode === "Remote" || row.exam.mode === "Cancelled"
                         ? row.exam.mode
-                        : (row.exam.location ?? "To be announced")}
+                        : row.exam.location === null
+                          ? "To be announced"
+                          : examRooms(row.exam.location)}
                     </td>
                   </tr>
                 {/each}

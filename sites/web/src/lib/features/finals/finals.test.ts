@@ -8,6 +8,7 @@ import type { ScheduleEntry } from "../../core/state/store.ts";
 import type { Course, Day, Section, TermData } from "../../core/types.ts";
 import {
   examDay,
+  examRooms,
   examSectionLabel,
   finalWarnings,
   finalsIcs,
@@ -210,6 +211,18 @@ describe("finalsIcs", () => {
     expect(ics).toContain("DTSTART;TZID=America/New_York:20261207T083000");
     expect(ics).toContain("DTEND;TZID=America/New_York:20261207T113000");
     expect(ics).toContain("SUMMARY:15-122 final exam");
+  });
+
+  it("lists an exam's rooms, naming each building once", () => {
+    expect(examRooms("DH 2210-DH 2315-DH A302")).toBe("DH 2210, 2315, A302");
+    expect(examRooms("PH A20-A20A-A21")).toBe("PH A20, A20A, A21");
+    expect(examRooms("CUC McConomy-GHC 4401-GHC 4307")).toBe("CUC McConomy, GHC 4401, 4307");
+    expect(examRooms("CIC 1201 & CIC 1203")).toBe("CIC 1201, 1203");
+    expect(examRooms("HH 1107-1206-1207-")).toBe("HH 1107, 1206, 1207");
+    // One room and the registrar's notes stay as written.
+    expect(examRooms("WEH 7500")).toBe("WEH 7500");
+    expect(examRooms("TBD -assigned after mini-4 add deadline")).toBe("TBD -assigned after mini-4 add deadline");
+    expect(examRooms("To Be Announced")).toBe("To Be Announced");
   });
 
   it("names the day", () => {

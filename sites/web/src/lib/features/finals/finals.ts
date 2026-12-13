@@ -294,7 +294,27 @@ export function examDay(date: string): string {
   });
 }
 
-/** Whether the exam's location is a room rather than the registrar's note ("To Be Announced"). */
+/** Whether the exam's location is a room rather than the registrar's note ("To Be Announced", "TBD"). */
 export function hasRoom(exam: Pick<Exam, "location">): boolean {
-  return exam.location !== null && !/^to be|^tba$/iu.test(exam.location);
+  return exam.location !== null && !/^to be|^tba$|^tbd/iu.test(exam.location);
+}
+
+/**
+ * An exam's rooms as a list to scan. The registrar writes an exam held in several rooms as one run, such as
+ * "DH 2210-DH 2315-DH A302" or "PH A20-A20A-A21": each building is named once, "DH 2210, 2315, A302". Anything that
+ * isn't a run of rooms (a single room, or a note such as "TBD -assigned after mini-4 add deadline") is left as it is.
+ */
+export function examRooms(location: string): string {
+  const parts = location.split(/\s*[-,&]\s*/u).filter((part) => part !== "");
+  if (parts.length < 2 || !parts.every((part) => /^(?:[A-Za-z0-9]{2,4} )?[A-Za-z0-9?]+$/u.test(part))) return location;
+  let building = "";
+  return parts
+    .map((part) => {
+      const space = part.indexOf(" ");
+      if (space === -1) return part;
+      if (part.slice(0, space) === building) return part.slice(space + 1);
+      building = part.slice(0, space);
+      return part;
+    })
+    .join(", ");
 }
