@@ -12,6 +12,7 @@ export { default as CopyField } from "./CopyField.svelte";
 export { default as CourseChip } from "./CourseChip.svelte";
 export { default as DataTable } from "./DataTable.svelte";
 export type { Column } from "./DataTable.svelte";
+export { default as DayToggles } from "./DayToggles.svelte";
 export { default as Dialog } from "./Dialog.svelte";
 export { default as EmptyState } from "./EmptyState.svelte";
 export { default as IconButton } from "./IconButton.svelte";

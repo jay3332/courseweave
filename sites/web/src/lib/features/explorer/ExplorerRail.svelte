@@ -15,13 +15,13 @@
   import RailSection from "$lib/components/layout/RailSection.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Checkbox from "$lib/components/ui/Checkbox.svelte";
+  import DayToggles from "$lib/components/ui/DayToggles.svelte";
   import MultiSelect from "$lib/components/ui/MultiSelect.svelte";
   import RangeSlider from "$lib/components/ui/RangeSlider.svelte";
   import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import Switch from "$lib/components/ui/Switch.svelte";
   import ToggleChips, { type ToggleChip } from "$lib/components/ui/ToggleChips.svelte";
-  import { toggleCircle } from "$lib/components/ui/styles";
   import type { Option } from "$lib/components/ui/types";
   import FceAggregateSettings from "$lib/components/course/FceAggregateSettings.svelte";
   import type { Department } from "$lib/core/data";
@@ -32,8 +32,8 @@
     type Filters,
     type Level,
   } from "$lib/core/explorer/filters";
-  import { DAY_LETTERS, DAY_LONG, formatTime } from "$lib/core/time";
-  import type { Day, MiniMeta } from "$lib/core/types";
+  import { formatTime } from "$lib/core/time";
+  import type { MiniMeta } from "$lib/core/types";
   import { SEASONS, UNITS_MAX, UNITS_MIN, type ExplorerQuery, type ExtraFilters, type Season } from "./query";
   import FilterSlider from "./FilterSlider.svelte";
   import RequirementFilter from "./RequirementFilter.svelte";
@@ -115,11 +115,6 @@
     const minutes = 7 * 60 + i * 30;
     return { value: String(minutes), label: formatTime(minutes) };
   });
-
-  function toggleDay(day: Day): void {
-    const days = f.days.includes(day) ? f.days.filter((d) => d !== day) : [...f.days, day].toSorted((a, b) => a - b);
-    set("days", days);
-  }
 
   // "Full" keeps the chips on one line in the narrowest rail; it's announced as "Full semester".
   const sessionOptions = $derived<ToggleChip[]>([
@@ -226,20 +221,7 @@
 {#if sections}
   <RailGroup title="Schedule">
     <RailSection title="Days" icon={CalendarDays} badge={f.days.length}>
-      <!-- Seven circles spread across the rail, the first and last on its edges like the control under them. -->
-      <div role="group" aria-label="Days" class="flex justify-between gap-1">
-        {#each DAY_LETTERS as letter, index (letter)}
-          {@const day = index as Day}
-          <button
-            type="button"
-            class={toggleCircle}
-            aria-pressed={f.days.includes(day)}
-            aria-label={DAY_LONG[day]}
-            title={DAY_LONG[day]}
-            onclick={() => toggleDay(day)}>{letter}</button
-          >
-        {/each}
-      </div>
+      <DayToggles label="Days" bind:value={() => f.days, (next) => set("days", next)} />
       <SegmentedControl
         label="Day matching"
         size="sm"

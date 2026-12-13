@@ -122,6 +122,7 @@ Import primitives from `$lib/components/ui`, layouts from `$lib/components/layou
 | `Switch` | `bind:checked`, `label`, `hideLabel`, `icon`, `tone` accent, neutral | |
 | `RangeSlider` | `bind:low`, `bind:high`, `min`, `max`, `step`, `label`, `presets` | Two thumbs; presets are the unit pills |
 | `ToggleChips` | `bind:value` (array), `options` (with `fullLabel` for a shortened label), `multiple`, `label`, `stretch`, `check` | Pressable pills that stay on one line, such as sessions; `check` marks pressed ones with a check (the plan's concentrations) |
+| `DayToggles` | `bind:value` (days, in week order), `days`, `label` | The weekdays as one row of equal toggle pills, 4px apart. A pill at least 42px wide reads Mon to Sun, a narrower one M T W R F S U; each is announced and titled by the full name |
 | `Chip` | `tone` outline, soft, neutral, ok, warn, accent, strong; `size` xs, sm, md, lg; `icon`, `href`, `onremove`, `onclick`, `pressed`, `attrs` | `onremove` makes a removable filter chip; `pressed` takes a pressed ToggleChips pill's look in place of the tone; `attrs` adds attributes such as `coursePreview()` |
 | `StatusChip` | `status` satisfied, planned, in-progress, unsatisfied | Check, arrow or x on the status colors |
 | `CourseChip` | `code`, `title`, `status`, `tone`, `href`, `link` | Links to `/course/[code]`; shows the course preview |

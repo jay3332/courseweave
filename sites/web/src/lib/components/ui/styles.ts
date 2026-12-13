@@ -9,8 +9,11 @@ const toggleLook =
 /** A toggle pill: a 40px tap target on touch layouts, the Figma's 34px from lg. */
 export const togglePill = `${toggleLook} h-10 px-2 lg:h-[34px]`;
 
-/** A round toggle for a single letter, such as a weekday: a 40px tap target on touch layouts, the pill's 34px from lg. */
-export const toggleCircle = `${toggleLook} size-10 shrink-0 lg:size-[34px]`;
+/**
+ * A toggle pill that takes an equal share of its row, for several short choices side by side such as the weekdays
+ * (DayToggles): the pill's heights, with less padding so a three-letter name fits a narrow share.
+ */
+export const toggleShare = `${toggleLook} h-10 flex-1 basis-0 px-1 lg:h-[34px]`;
 
 /** Bordered form field (Figma "Text field"): selects, comboboxes, text inputs. */
 export const fieldBox =

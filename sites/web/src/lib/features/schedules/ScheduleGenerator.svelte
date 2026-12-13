@@ -11,10 +11,10 @@
   import Button from "$lib/components/ui/Button.svelte";
   import Checkbox from "$lib/components/ui/Checkbox.svelte";
   import Chip from "$lib/components/ui/Chip.svelte";
+  import DayToggles from "$lib/components/ui/DayToggles.svelte";
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import IconButton from "$lib/components/ui/IconButton.svelte";
   import Select from "$lib/components/ui/Select.svelte";
-  import ToggleChips from "$lib/components/ui/ToggleChips.svelte";
   import { courseColorStyle } from "$lib/core/colors";
   import type { Term } from "$lib/core/data";
   import {
@@ -270,14 +270,10 @@
           </div>
           <div class="flex flex-col gap-1.5">
             <p class="text-label-lg text-ink">Days I'd rather keep free</p>
-            <ToggleChips
-              stretch
+            <DayToggles
               label="Days I'd rather keep free"
-              options={WEEKDAYS.map((d) => ({ value: String(d), label: DAY_SHORT[d] }))}
-              bind:value={
-                () => prefs.daysOff.map(String),
-                (v) => (prefs = { ...prefs, daysOff: v.map((x) => Number(x) as Day).toSorted() })
-              }
+              days={WEEKDAYS}
+              bind:value={() => prefs.daysOff, (next) => (prefs = { ...prefs, daysOff: next })}
             />
           </div>
           <fieldset class="flex flex-col">
