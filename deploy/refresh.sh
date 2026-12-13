@@ -1,6 +1,7 @@
 #!/bin/sh
-# Runs on the server (courses-refresh.timer): re-reads CMU's public Schedule of Classes, rebuilds the catalog from it
-# and the inputs deploy/sync-inputs.sh copied over, and swaps the new catalog in. No credentials are involved, so
+# Runs on the server (courses-refresh.timer): re-reads CMU's public Schedule of Classes and the registrar's final
+# exam schedules, rebuilds the catalog from them and the inputs deploy/sync-inputs.sh copied over, and swaps the new
+# catalog in. No credentials are involved, so
 # instructors and rooms (Stellic) and syllabi (Canvas) stay as of the last sync; those need a signed-in refresh.
 set -eu
 cd "$HOME/courses"
@@ -8,6 +9,11 @@ cd "$HOME/courses"
 
 # Every term the registrar lists. Past terms are read once; reservations are re-read a slice at a time.
 EXPORT_ROOT=inputs/exported bin/courses-scraper --mode soc --soc-catalog
+
+# The registrar's final exam schedules, which gain rooms and changes through the term. A schedule the builder could
+# not read is not kept, so this never blocks the rest of the refresh.
+bin/courses-scraper --mode finals --finals-dir inputs/data/finals \
+  || echo "The final exam schedules were not refreshed; building with the stored ones." >&2
 
 # The syllabus files and the degree-program exports aren't on the server (the first are large, the second take about
 # a gigabyte of memory to parse), so their documents are carried over from the catalog being replaced. One thread

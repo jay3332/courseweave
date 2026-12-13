@@ -50,11 +50,13 @@ The catalog has three kinds of input, refreshed differently:
 | Input | Source | Needs | How |
 | --- | --- | --- | --- |
 | Courses, sections, times, reservations | The public Schedule of Classes | Nothing | The server does it itself, below |
+| Final exams and their rooms | The registrar's schedule PDFs | Nothing | The server does it itself; `courses-scraper --mode finals` updates `data/finals/` in a checkout |
 | Instructors, rooms, programs | Stellic | A signed-in CMU session | A signed-in scrape on your machine (`courses-scraper --mode courses` or `programs`), into the directories `data/terms.json` names |
 | Syllabi | Canvas's Syllabus Registry | A Canvas API token (`CANVAS_TOKEN`) | `courses-scraper --mode syllabi --incremental` on your machine, then upload the new files to the bucket |
 
-The server refreshes the first kind without anyone signed in. `refresh.sh` captures the Schedule of Classes into
-`inputs/`, rebuilds the catalog, keeps the old one if the new one came out much smaller, and restarts the service.
+The server refreshes the first two kinds without anyone signed in. `refresh.sh` captures the Schedule of Classes and
+downloads the final exam schedules into `inputs/`, rebuilds the catalog, keeps the old one if the new one came out
+much smaller, and restarts the service.
 It runs from `courses-refresh.timer`, Mondays and Thursdays before 7 am Eastern, once you turn the timer on:
 
 ```sh

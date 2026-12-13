@@ -223,7 +223,7 @@ pub fn parse(text: &str, year: i64) -> Result<Vec<Exam>> {
             bail!("bad times in {:?}", whole.as_str());
         };
         let mode = a["mode"].to_lowercase();
-        let mode = if mode.starts_with("cancel") {
+        let mut mode = if mode.starts_with("cancel") {
             "Cancelled".to_owned()
         } else if mode.starts_with("in") {
             "In Person".to_owned()
@@ -232,6 +232,13 @@ pub fn parse(text: &str, year: i64) -> Result<Vec<Exam>> {
             m[..1].make_ascii_uppercase();
             m
         };
+        // Once rooms are assigned, the registrar cancels an exam in its room cell instead: `CANCELED 21oct2026`.
+        if location
+            .as_deref()
+            .is_some_and(|l| l.to_ascii_lowercase().starts_with("cancel"))
+        {
+            mode = "Cancelled".to_owned();
+        }
         exams.push(Exam {
             course_id: head["course"].to_owned(),
             section: head["section"].to_owned(),
@@ -302,9 +309,9 @@ fn drop_icc_profiles(obj: &mut pdf_extract::Object) {
 /// schedules are spreadsheets, so a tab marks a cell boundary, such as between a room and the instructors.
 struct ColumnText {
     out: String,
-    page_height: f64,
+    /// Where the last glyph ended along the text's direction, and which line it was on.
     last_end: f64,
-    last_y: f64,
+    last_across: f64,
     first_char: bool,
 }
 
@@ -315,10 +322,9 @@ impl pdf_extract::OutputDev for ColumnText {
     fn begin_page(
         &mut self,
         _page: u32,
-        media_box: &pdf_extract::MediaBox,
+        _media_box: &pdf_extract::MediaBox,
         _art_box: Option<(f64, f64, f64, f64)>,
     ) -> Result<(), pdf_extract::OutputError> {
-        self.page_height = media_box.ury - media_box.lly;
         Ok(())
     }
 
@@ -334,29 +340,34 @@ impl pdf_extract::OutputDev for ColumnText {
         font_size: f64,
         ch: &str,
     ) -> Result<(), pdf_extract::OutputError> {
-        let (vx, vy) = (
-            font_size * trm.m11 + font_size * trm.m21,
-            font_size * trm.m12 + font_size * trm.m22,
-        );
-        let size = (vx * vy).sqrt();
-        let (x, y) = (trm.m31, self.page_height - trm.m32);
+        // Positions are measured in the text's own frame: `along` its direction and `across` the lines. The registrar
+        // has published the same spreadsheet upright and, printed through a PostScript driver, turned a quarter.
+        let run = trm.m11.hypot(trm.m12);
+        let (ux, uy) = if run > 0.0 {
+            (trm.m11 / run, trm.m12 / run)
+        } else {
+            (1.0, 0.0)
+        };
+        let along = trm.m31 * ux + trm.m32 * uy;
+        let across = trm.m32 * ux - trm.m31 * uy;
+        let size = font_size * (trm.m11 * trm.m22 - trm.m12 * trm.m21).abs().sqrt();
         if self.first_char {
-            let dy = (y - self.last_y).abs();
+            let step = (across - self.last_across).abs();
             let mut newline = false;
-            if dy > size * 1.5 || (x < self.last_end && dy > size * 0.5) {
+            if step > size * 1.5 || (along < self.last_end && step > size * 0.5) {
                 self.out.push('\n');
                 newline = true;
             }
-            if x > self.last_end + size * COLUMN_GAP && !newline {
+            if along > self.last_end + size * COLUMN_GAP && !newline {
                 self.out.push('\t');
-            } else if x > self.last_end + size * 0.1 {
+            } else if along > self.last_end + size * 0.1 {
                 self.out.push(' ');
             }
         }
         self.out.push_str(ch);
         self.first_char = false;
-        self.last_y = y;
-        self.last_end = x + width * size;
+        self.last_across = across;
+        self.last_end = along + width * size;
         Ok(())
     }
 
@@ -385,9 +396,8 @@ pub fn extract_text(bytes: &[u8]) -> Result<String> {
     }
     let mut text = ColumnText {
         out: String::new(),
-        page_height: 0.0,
         last_end: 100_000.0,
-        last_y: 0.0,
+        last_across: 0.0,
         first_char: false,
     };
     // pdf-extract panics on some malformed files rather than returning an error.
@@ -511,7 +521,9 @@ University Registrar's Office Page 1 of 16 As of: 3/24/2026
         assert_eq!(cancelled.instructors, ["GOMEZ FELIPE"]);
         assert_eq!(exams[0].title, "ST: ENTERTAIN ENG.");
         assert_eq!(exams[0].instructors, ["BEDILLION MARK", "HINES KEVIN"]);
+        // Cancelled in the room cell, with the delivery mode left as it was.
         assert_eq!(exams[3].location.as_deref(), Some("Cancelled 3/2/2026"));
+        assert_eq!(exams[3].mode, "Cancelled");
     }
 
     #[test]

@@ -9,6 +9,7 @@
 
 mod canvas;
 mod discovery;
+mod finals;
 mod ldap;
 mod requirements;
 mod soc;
@@ -38,6 +39,8 @@ enum Mode {
     Ldap,
     /// The public Schedule of Classes, into `<export_root>/soc/`. Needs no credentials.
     Soc,
+    /// The registrar's final exam schedules, into `--finals-dir`. Needs no credentials.
+    Finals,
     All,
 }
 
@@ -90,6 +93,10 @@ struct Args {
     /// `--mode soc`: only this department (such as `CS`), for trying the scraper out.
     #[arg(long)]
     soc_dept: Option<String>,
+
+    /// `--mode finals`: where the final exam schedules are kept, for the catalog builder.
+    #[arg(long, default_value = "data/finals")]
+    finals_dir: PathBuf,
 
     /// `--mode soc`: the pause after each request.
     #[arg(long, default_value_t = 150)]
@@ -155,6 +162,10 @@ fn main() -> Result<()> {
         });
     }
 
+    if args.mode == Mode::Finals {
+        return finals::run(&args.finals_dir);
+    }
+
     // Directory enrichment reads existing scrape output and talks only
     // to LDAP, no Stellic session needed
     if args.mode == Mode::Ldap {
@@ -209,7 +220,7 @@ fn main() -> Result<()> {
         Mode::Syllabi => {
             scrape_syllabi(canvas.as_ref().unwrap(), &args, &syllabi_dir, &pool)?;
         }
-        Mode::Ldap | Mode::Soc => unreachable!("dispatched before Stellic login"),
+        Mode::Ldap | Mode::Soc | Mode::Finals => unreachable!("dispatched before Stellic login"),
         Mode::All => {
             let c = canvas.as_ref().unwrap();
             let ((cr, pr), sr) = pool.install(|| {
