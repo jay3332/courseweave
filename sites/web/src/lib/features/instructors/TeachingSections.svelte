@@ -3,6 +3,7 @@
   import WeekGrid from "$lib/components/calendar/WeekGrid.svelte";
   import type { TbaItem } from "$lib/components/calendar/types";
   import StatBox from "$lib/components/ui/StatBox.svelte";
+  import { codeLink } from "$lib/components/ui/styles";
   import { NO_VALUE } from "$lib/components/course/fce-format";
   import { isUnscheduled, sectionBlocks, sectionLabel } from "$lib/core/blocks";
   import { hashColor } from "$lib/core/colors";
@@ -81,9 +82,7 @@
       {@const others = section.instructors.filter((name) => name !== inst.name)}
       <li class="px-4 py-3 text-body-2">
         <div class="flex flex-wrap items-baseline gap-x-2">
-          <a href={coursePath(course.id, termId)} class="text-heading-6 text-ink hover:text-accent-ink hover:underline"
-            >{course.code}</a
-          >
+          <a href={coursePath(course.id, termId)} class="{codeLink} text-heading-6">{course.code}</a>
           <span class="text-ink">{sectionLabel(section)}</span>
           {#if miniName(section.mini)}<span class="text-label-md font-normal text-muted">{miniName(section.mini)}</span>{/if}
         </div>
@@ -123,7 +122,7 @@
           {#each taught as { course, section } (`${course.id}-${section.name}`)}
             {@const others = section.instructors.filter((name) => name !== inst.name)}
             <tr class="align-top">
-              <td class="whitespace-nowrap"><a href={coursePath(course.id, termId)}>{course.code}</a></td>
+              <td><a href={coursePath(course.id, termId)} class={codeLink}>{course.code}</a></td>
               <td>
                 <div>{section.title ?? course.title}</div>
                 {#if section.title}<div class="text-label-md font-normal text-muted">{course.title}</div>{/if}
@@ -190,7 +189,7 @@
             {#each partner.courseIds as id (id)}
               {@const course = term.courseById.get(id)}
               {#if course}
-                <a href={coursePath(course.id, termId)} class="text-label-md text-muted hover:text-accent-ink">{course.code}</a>
+                <a href={coursePath(course.id, termId)} class="tabular text-label-md text-muted hover:text-accent-ink">{course.code}</a>
               {/if}
             {/each}
           </span>

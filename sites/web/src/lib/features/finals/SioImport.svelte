@@ -8,6 +8,7 @@
   import { api } from "$lib/api";
   import type { FinalExam } from "$lib/api/types";
   import Button from "$lib/components/ui/Button.svelte";
+  import { codeLink } from "$lib/components/ui/styles";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { session } from "$lib/data";
   import { coursePath } from "$lib/core/routes";
@@ -107,9 +108,7 @@
       <ul class="divide-y divide-line">
         {#each imported.map(fromSio) as exam (exam.courseId)}
           <li class="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2 text-body-2">
-            <a href={coursePath(exam.code, termId)} class="tabular code-column font-semibold text-strong hover:underline"
-              >{exam.code}</a
-            >
+            <a href={coursePath(exam.code, termId)} class="{codeLink} code-column">{exam.code}</a>
             <span class="min-w-0 flex-1 text-ink">{examDay(exam.date)}, {formatTimeRange(exam.start, exam.end)}</span>
             <span class="text-label-md font-normal text-muted">{exam.location ?? "No room listed"}</span>
           </li>

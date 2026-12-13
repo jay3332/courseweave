@@ -3,6 +3,7 @@
   // (course pages), workload, ratings, respondents and response rate.
   import type { Snippet } from "svelte";
   import DataTable, { type Column } from "$lib/components/ui/DataTable.svelte";
+  import { codeLink } from "$lib/components/ui/styles";
   import { instructorSlug } from "$lib/core/data";
   import { termName, type FceRow } from "$lib/core/fce";
   import { displayFceName } from "$lib/core/fce-names";
@@ -72,7 +73,12 @@
     {#if column.key === "term"}
       {termName(row.term)}
     {:else if column.key === "course"}
-      {#if row.courseId}<a href={coursePath(row.courseId)}>{codeOf(row.courseId)}</a>{:else}{NO_VALUE}{/if}
+      {#if row.courseId}
+        <!-- The code as the page's other tables link it, in place of the well's underlined links. -->
+        <a href={coursePath(row.courseId)} class="{codeLink} no-underline">{codeOf(row.courseId)}</a>
+      {:else}
+        {NO_VALUE}
+      {/if}
     {:else if column.key === "section"}
       {row.section}{#if row.mini !== null}&nbsp;<span class="text-label-md text-muted">mini</span>{/if}
     {:else if column.key === "instructor"}

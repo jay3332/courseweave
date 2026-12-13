@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ArrowRight } from "@lucide/svelte";
   import StatBox from "$lib/components/ui/StatBox.svelte";
+  import { codeLink } from "$lib/components/ui/styles";
   import type { AllInstructor, CourseLookup } from "$lib/core/instructors/allInstructors";
   import { codeOf } from "$lib/core/requisite-format";
   import { termLabel } from "$lib/core/requisites";
@@ -35,9 +36,7 @@
           <ul class="flex min-w-0 flex-1 flex-col gap-1">
             {#each t.courses as id (id)}
               <li class="flex min-w-0 items-baseline gap-2 text-body-2">
-                <a href={coursePath(id, t.term)} class="shrink-0 font-medium text-ink hover:text-accent-ink hover:underline"
-                  >{codeOf(id)}</a
-                >
+                <a href={coursePath(id, t.term)} class="{codeLink} shrink-0">{codeOf(id)}</a>
                 <span class="truncate text-muted">{lookup?.title(id) ?? ""}</span>
               </li>
             {/each}

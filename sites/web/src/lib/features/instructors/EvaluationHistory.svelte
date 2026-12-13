@@ -2,6 +2,7 @@
   import LineChart from "$lib/components/course/LineChart.svelte";
   import { recentTeachingRate } from "$lib/components/instructor/instructor-fce";
   import StatBox from "$lib/components/ui/StatBox.svelte";
+  import { codeLink } from "$lib/components/ui/styles";
   import { FCE_HOURS_HELP, formatHours, formatRating, termName, type InstructorFce } from "$lib/core/fce";
   import { codeOf } from "$lib/core/requisite-format";
   import { coursePath } from "$lib/core/routes";
@@ -84,7 +85,7 @@
           {@const name = title(course.courseId)}
           <tr class="align-top">
             <td>
-              <a href={coursePath(course.courseId, term)}>{codeOf(course.courseId)}</a>
+              <a href={coursePath(course.courseId, term)} class={codeLink}>{codeOf(course.courseId)}</a>
               {#if name}<div class="max-w-[10rem] truncate sm:max-w-[16rem] text-label-md font-normal text-muted">{name}</div>{/if}
               <div class="text-label-md font-normal text-muted sm:hidden">
                 {course.terms}

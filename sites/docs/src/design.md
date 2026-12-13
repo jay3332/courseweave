@@ -76,6 +76,9 @@ subtree can show the other theme.
   `$lib/components/course/preview` and a name with `instructorPreview(name, term)` from
   `$lib/components/instructor/preview`; mark a course's own card or row link `data-course-preview="off"` and an
   instructor's `data-instructor-preview="off"`. Instructor previews show only while someone is signed in.
+- A course code that links to its course from a table or a list takes `codeLink` (`lib/components/ui/styles.ts`): the
+  code's tabular figures in `text-strong`, semibold, underlined on hover, and not the link blue of a table's other
+  links.
 - Device conveniences (theme, cards or list, a hidden rail) go through `readLocal`/`writeLocal` in
   `lib/components/ui/storage.ts`, which survive blocked storage. Personal data never goes to localStorage
   ([decision 17](decisions/0017-store-personal-data-on-the-server.md)).

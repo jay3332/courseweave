@@ -12,6 +12,7 @@
   import SearchInput from "$lib/components/ui/SearchInput.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import Skeleton from "$lib/components/ui/Skeleton.svelte";
+  import { codeLink } from "$lib/components/ui/styles";
   import { catalog, resource, session } from "$lib/data";
   import type { Term } from "$lib/core/data";
   import { coursePath } from "$lib/core/routes";
@@ -153,7 +154,7 @@
                 {#each matches.slice(0, limit) as row (`${row.exam.courseId}-${row.exam.section}`)}
                   <tr>
                     <td>
-                      <a href={coursePath(row.exam.code, termId)} class="tabular whitespace-nowrap"
+                      <a href={coursePath(row.exam.code, termId)} class={codeLink}
                         >{row.exam.code}{row.exam.section ? ` ${row.exam.section}` : ""}</a
                       >
                       <span class="block max-w-56 truncate text-label-md font-normal text-muted" title={row.courseTitle}
