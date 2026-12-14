@@ -2,10 +2,11 @@
   import "./layout.css";
   import type { Snippet } from "svelte";
   import { afterNavigate, goto } from "$app/navigation";
-  import { updated } from "$app/state";
+  import { page, updated } from "$app/state";
   import AppFooter from "$lib/components/shell/AppFooter.svelte";
   import AppHeader from "$lib/components/shell/AppHeader.svelte";
   import PreviewLayer from "$lib/components/preview/PreviewLayer.svelte";
+  import { removeStaticContent, syncHead } from "$lib/components/shell/head";
   import { setSession } from "$lib/components/shell/session";
   import { installUpdateReload, session } from "$lib/data";
   import { device, isAllSemesters, personal, trackOrigin } from "$lib/state";
@@ -25,6 +26,11 @@
   $effect(() => {
     applyTheme(theme.dark);
   });
+
+  // The server's plain copy of the page (decision 25) gives way to the app; and the canonical link and description
+  // follow the page that's open.
+  $effect(() => removeStaticContent());
+  $effect(() => syncHead(page.url));
 
   // A tab opened before a deploy reloads instead of failing to load the new build's pages.
   $effect(() => installUpdateReload());
@@ -65,7 +71,14 @@
     Skip to content
   </a>
   <AppHeader />
-  <main id="main" tabindex="-1" class="flex min-w-0 flex-1 flex-col outline-none">
+  <!-- At least a screen tall under the header, so the footer starts below the first screen: sitting at the bottom of
+       a page that was still loading, it jumped away when the page's content arrived, which counts against the page
+       as a layout shift. -->
+  <main
+    id="main"
+    tabindex="-1"
+    class="flex min-h-[calc(100dvh-var(--header-h))] min-w-0 flex-1 flex-col outline-none"
+  >
     {@render children()}
   </main>
   <AppFooter />

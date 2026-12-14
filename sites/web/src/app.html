@@ -6,18 +6,19 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#f0f4f8" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0e151c" media="(prefers-color-scheme: dark)" />
-    <!-- Keep the description in sync with SITE_DESCRIPTION in src/lib/features/course/CourseHead.svelte. The web
-         API replaces the description and Open Graph tags on course pages (crates/courses-web-api/src/seo.rs). -->
+    <!-- The site's own tags, for a build served without the web API. The web API writes each page's title,
+         description, canonical link, Open Graph tags and schema.org data in their place
+         (crates/courses-web-api/src/seo.rs); keep these in step with src/lib/core/seo.json. -->
     <meta
       name="description"
-      content="Search CMU courses, read FCEs, plan schedules and degrees, and see what your friends are taking."
+      content="Search Carnegie Mellon courses with prerequisites, sections and FCE course evaluations. Build conflict-free schedules and plan your degree."
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="CMU Courses" />
     <meta property="og:title" content="CMU Courses" />
     <meta
       property="og:description"
-      content="Search CMU courses, read FCEs, plan schedules and degrees, and see what your friends are taking."
+      content="Search Carnegie Mellon courses with prerequisites, sections and FCE course evaluations. Build conflict-free schedules and plan your degree."
     />
     <meta property="og:image" content="/og-image.png" />
     <meta property="og:image:width" content="1200" />
@@ -30,31 +31,44 @@
     <link rel="icon" href="%sveltekit.assets%/favicon.ico" />
     <link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png" />
     <link rel="manifest" href="%sveltekit.assets%/manifest.json" />
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": "CMU Courses",
-        "url": "/",
-        "potentialAction": {
-          "@type": "SearchAction",
-          "target": "/?q={search_term_string}",
-          "query-input": "required name=search_term_string"
-        }
+    <style>
+      /* The web API's plain copy of a page, for readers that don't run scripts. Where scripts run it's hidden from
+         the start (the script below marks the document), and the app removes it. */
+      #static-content {
+        max-width: 46rem;
+        margin: 0 auto;
+        padding: 1.5rem 1rem;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
       }
-    </script>
+      #static-content nav a {
+        margin-right: 0.75rem;
+      }
+      #static-content td,
+      #static-content th {
+        padding: 0.125rem 0.75rem 0.125rem 0;
+        text-align: left;
+        vertical-align: top;
+      }
+      html.js #static-content {
+        display: none;
+      }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
     />
-    <title>CMU Courses</title>
+    <title>CMU Courses: Carnegie Mellon course search and planner</title>
     <script>
       // Apply the color theme before first paint so the page never flashes the
       // wrong theme. Keep the storage key in sync with the theme store
       // (src/lib/components/shell/theme.svelte.ts).
       (function () {
+        // Scripts run here: hide the plain copy of the page (#static-content above).
+        document.documentElement.classList.add("js");
         var preference = null;
         try {
           preference = localStorage.getItem("cmucourses:theme");

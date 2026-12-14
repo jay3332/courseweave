@@ -57,7 +57,7 @@ For syllabi, point `SYLLABI_DIR` at a scraper export such as the main checkout's
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | The OIDC client |
 | `OAUTH_RELAY_URL` | The Ricochet callback relay registered with Keycloak |
 | `PROJECT_ADMIN_GROUP` | Keycloak group path whose members get `isAdmin`; empty for none. Never grants CMU membership |
-| `STATIC_DIR` | The built website. Enables `/course/{code}` and serves the SPA with `index.html` as the fallback, except under `/_app`, where a missing build file is a 404. Content-hashed files (`/_app/immutable/`) may be cached for a year, other files are revalidated (`no-cache`), and errors aren't stored (`no-store`), so no cache keeps the page under a script's name |
+| `STATIC_DIR` | The built website. Serves its files and each of the app's pages as `index.html` with the page's own head tags ([Search engines](#search-engines)); any other path is a 404 with the app's page. Content-hashed files (`/_app/immutable/`) may be cached for a year, other files and pages are revalidated (`no-cache`), and errors aren't stored (`no-store`), so no cache keeps the page under a script's name |
 | `SYLLABI_DIR` | Serve syllabi from this directory (development). Takes precedence over the bucket |
 | `SYLLABI_BUCKET` | Serve syllabi from this S3-compatible bucket |
 | `SYLLABI_PREFIX` | Key prefix inside the bucket; default `syllabi/` |
@@ -166,7 +166,7 @@ within the write limit below.
 | `DELETE /api/finals/import` | Write | `?term` | 204 |
 | `GET /auth/login` | Anyone | `?returnTo` (`?as` in development) | Redirect |
 | `GET`, `POST /auth/logout` | Anyone | | Redirect to `/`, or 204 |
-| `GET /course/{code}` | Anyone | | The website with the course's head tags (with `STATIC_DIR`) |
+| `GET /`, `/course/{code}`, `/schedules`, `/plan`, `/finals`, `/requisites` and the app's other pages | Anyone | | The website with the page's head tags and plain copy (with `STATIC_DIR`) |
 | `GET /sitemap.xml`, `/robots.txt` | Anyone | | Search-engine files |
 | `GET /api/openapi.json`, `/api/scalar` | Anyone | | The OpenAPI document and its viewer |
 
@@ -345,23 +345,39 @@ from the CDN directly. The member check here only protects syllabi once they liv
 
 ## Search engines
 
-With `STATIC_DIR` set, `GET /course/{code}` (`15-122` or `15122`) serves the website's `index.html` with the course's
-head tags ([ADR 25](../decisions/0025-render-course-head-tags-on-the-server.md)), ported from Courseweave's
-`scripts/build-seo.ts`:
+With `STATIC_DIR` set, the API serves each of the app's pages as the website's `index.html` with that page's head tags
+and a plain copy of its content ([decision 47](../decisions/0047-serve-every-page-with-its-own-head-tags-and-status.md),
+which amends [decision 25](../decisions/0025-render-course-head-tags-on-the-server.md); `seo.rs`, `app::pages`):
 
-- `<title>15-122 Principles of Imperative Computation | CMU Courses</title>`, a description of at most 158 characters
-  (code, title and units, then the start of the course description), a canonical link to `APP_URL/course/15-122`,
-  Open Graph tags, and schema.org `Course` JSON-LD with the course's name, code, URL, description and prerequisites.
-- A `<noscript>` summary after `<body>`: the title, units, description, prerequisites and the terms it was offered.
-- The template's own description, canonical link and `og:` tags are removed first. Text is HTML-escaped, and `<` in the
-  JSON-LD is written as `<`.
-- Only public catalog fields, from the relational tables. Unknown codes, courses titled with just their number, and a
-  template without `</head>` or `<body>` get the plain website.
+| Address | Title | Filed under | Plain copy and schema.org data |
+| --- | --- | --- | --- |
+| `/` | The site's (`seo.json`) | `/`, whatever the query | The tools and every department, linked. `WebSite` |
+| `/?dept=CS` (one department, no `q` or `req`) | `Computer Science courses at Carnegie Mellon` | `/?dept=CS` | The department's courses, linked, with units. `ItemList`, `BreadcrumbList` |
+| `/course/15-122`, `/?course=15-122` | `15-122 Principles of Imperative Computation` | `/course/15-122` | Department, units, description, requisites (linked), terms offered, the newest term's sections and times, courses that list it as a prerequisite. `Course`, `BreadcrumbList` |
+| `/schedules`, `/plan`, `/requisites` | The tool's (`seo.json`) | The path | The tool's description |
+| `/finals`, `/schedules?finals=1` | `Final exam schedule` | `/finals` | The exams of `?term=`, else of the newest term with a public `finals/<term>` document, as a table |
+| `/profile...`, `/instructors...`, `/invite/...`, `/schedules/shared/...`, `/requisites/{code}`, `/dev/ui` | A name for link previews | Nowhere: `X-Robots-Tag: noindex` | None |
 
-`GET /sitemap.xml` lists `APP_URL/` and every course with a description or an offering, with `lastmod` from the
-catalog's `built_at` (or `build_time`) meta value when it's a date. `GET /robots.txt` disallows `/api/`, `/auth/`,
-`/schedules`, `/plan`, `/profile`, `/finals` and `/instructors`, and names the sitemap. Both are served with or without
-`STATIC_DIR`.
+- Every title but the home page's ends ` | CMU Courses`. A course's description is at most 158 characters: code, title
+  and units, then the start of the catalog description.
+- The template's own description, canonical link and `og:` tags are removed first. Text is HTML-escaped, and `<` in
+  the JSON-LD is written as `\u003c`. The description carries `data-for` with the page's address, which tells the
+  website it's already this page's.
+- The plain copy is `<div id="static-content">` at the top of `<body>`. `app.html` hides it wherever scripts run and
+  the app removes it when it starts.
+- Only public catalog data: the relational tables and public documents. Sections are listed with their times, never
+  instructors or rooms.
+- A course the catalog doesn't have, a code that isn't one, and any path that is no file and no page answer 404 with
+  the app's page, `noindex` and `no-store`. `/course/15122`, a trailing slash and `/index.html` answer 301 to the
+  page's address, keeping the query. A course titled with just its number is served with `noindex`. A template
+  without `</head>` or `<body>` is served as it is.
+
+`GET /sitemap.xml` lists the home page, `/schedules`, `/plan`, `/finals`, `/requisites`, each department's page and
+every course with a description or an offering. A course's `lastmod` is the date the newest term offering it was built
+(`inputs.terms.<id>.generatedAt` in the catalog's `meta`); the home page, the departments and `/finals` carry the
+catalog's `generated_at`. `GET /robots.txt` disallows `/auth/` and `/api/syllabi/` and names the sitemap; the rest of
+the API stays open, because a crawler that runs the app needs the catalog, and every `/api/` and `/auth/` response
+carries `X-Robots-Tag: noindex`. Both are served with or without `STATIC_DIR`.
 
 ## Health
 

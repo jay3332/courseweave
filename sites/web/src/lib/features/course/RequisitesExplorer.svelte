@@ -17,6 +17,7 @@
   import { coursePath, coursesPath } from "$lib/core/routes";
   import { formatUnits } from "$lib/core/time";
   import { catalog, resource } from "$lib/data";
+  import { toolTitle } from "$lib/core/seo";
   import { device, isAllSemesters, resolveTerm } from "$lib/state";
   import RequisiteGraph from "./graph/RequisiteGraph.svelte";
   import { requisitesPath, type RequisitesView } from "./paths";
@@ -98,7 +99,7 @@
   });
 </script>
 
-<Title value={courseId === null ? "Requisites" : `${codeOf(courseId)} requisites`} />
+<Title value={courseId === null ? toolTitle("/requisites") : `${codeOf(courseId)} requisites`} />
 
 <PageContainer width="wide">
   <header class="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between md:gap-8">

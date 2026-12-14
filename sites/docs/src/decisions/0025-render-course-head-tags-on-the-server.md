@@ -4,7 +4,8 @@ Date: 2026-10-24
 
 ## Status
 
-Accepted
+Accepted. Amended by [decision 47](0047-serve-every-page-with-its-own-head-tags-and-status.md), which serves
+every page this way, replaces the `<noscript>` summary and changes `robots.txt`.
 
 ## Context
 

@@ -6,16 +6,13 @@ use std::path::Path;
 use axum::{
     Extension, Json, Router,
     extract::{DefaultBodyLimit, Request},
-    http::{HeaderValue, Method, StatusCode, header},
+    http::{HeaderName, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::get,
 };
 use serde::Serialize;
-use tower_http::{
-    services::{ServeDir, ServeFile},
-    trace::TraceLayer,
-};
+use tower_http::{services::ServeDir, trace::TraceLayer};
 use tower_sessions::{Expiry, SessionManagerLayer, cookie::SameSite};
 use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -181,6 +178,12 @@ async fn guard(Extension(state): Extension<AppState>, request: Request, next: Ne
         );
     }
     if api {
+        // Crawlers may fetch the API, to see pages as visitors do (seo::robots_txt); none of it belongs in a
+        // search engine.
+        headers.insert(
+            HeaderName::from_static("x-robots-tag"),
+            HeaderValue::from_static("noindex"),
+        );
         // A syllabus PDF may be framed by this site; nothing else may.
         headers
             .entry(header::X_FRAME_OPTIONS)
@@ -236,7 +239,7 @@ pub fn router(state: AppState, sign_in: SignIn) -> Router {
             axum::routing::any(|| async { error::ApiError::not_found("No such route.") }),
         );
     if state.site.is_some() {
-        routes = routes.route("/course/{code}", get(seo::course));
+        routes = routes.merge(pages());
     }
     let login = Router::new().route("/auth/login", get(auth::login));
     let routes = match &sign_in {
@@ -296,20 +299,46 @@ pub fn router(state: AppState, sign_in: SignIn) -> Router {
         );
 
     match &state.site {
-        Some(site) => app.fallback_service(website(&site.dir)),
+        Some(site) => app.fallback_service(website(&site.dir, &state)),
         None => app,
     }
 }
 
-/// The website's files. Build output under `/_app` that isn't there is a 404; any other path is the app's page, which
-/// routes it. `website_cache` says how long each may be kept.
-fn website(dir: &Path) -> Router {
-    let pages = ServeDir::new(dir)
-        .append_index_html_on_directories(true)
-        .fallback(ServeFile::new(dir.join("index.html")));
+/// The app's pages, each served as the website's `index.html` with its own head tags and plain copy (`seo`). They
+/// are the routes under `sites/web/src/routes`, which a test keeps this list in step with; an address that is
+/// neither one of these nor a file is a 404.
+fn pages() -> Router {
+    Router::new()
+        .route("/", get(seo::home))
+        .route("/index.html", get(seo::index_html))
+        .route("/course/{code}", get(seo::course))
+        .route("/schedules", get(seo::schedules))
+        .route("/finals", get(seo::finals))
+        .route("/plan", get(seo::tool))
+        .route("/requisites", get(seo::tool))
+        .route("/requisites/{code}", get(seo::private))
+        .route("/schedules/shared/{token}", get(seo::private))
+        .route("/instructors", get(seo::private))
+        .route("/instructors/{id}", get(seo::private))
+        .route("/invite/{token}", get(seo::private))
+        .route("/profile", get(seo::private))
+        .route("/profile/{section}", get(seo::private))
+        .route("/dev/ui", get(seo::private))
+}
+
+/// The website's files. Build output under `/_app` that isn't there is a 404, and so is any other path that is
+/// neither a file nor one of the app's pages (`pages`), with the app's page to say so. `website_cache` says how
+/// long each may be kept.
+fn website(dir: &Path, state: &AppState) -> Router {
+    let missing = Router::new()
+        .fallback(seo::not_found)
+        .layer(Extension(state.clone()));
+    let files = ServeDir::new(dir)
+        .append_index_html_on_directories(false)
+        .fallback(missing);
     Router::new()
         .nest_service("/_app", ServeDir::new(dir.join("_app")))
-        .fallback_service(pages)
+        .fallback_service(files)
         .layer(middleware::from_fn(website_cache))
 }
 

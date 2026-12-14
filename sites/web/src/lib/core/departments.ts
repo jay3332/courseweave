@@ -63,6 +63,11 @@ export function departmentName(code: string): string {
   return NAMES[code] ?? code;
 }
 
+/** Whether `code` is a department this file names. */
+export function isDepartment(code: string): boolean {
+  return Object.hasOwn(NAMES, code);
+}
+
 // Delivery modes, per the Schedule of Classes legend.
 const MODES: Record<string, string> = {
   IPE: "In person",

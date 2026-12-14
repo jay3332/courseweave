@@ -126,9 +126,10 @@ rooms" once; FCEs, syllabi and requirement matches show a sign-in prompt (`Membe
 
 The back link returns to the page the course was opened from (`originBack()` in `state/nav-origin.ts`): "Back to
 plan", "Back to schedule", "Back to courses" (the list as it was), "Back to instructor(s)", "Back to profile" or "Back
-to requisites"; opened fresh, it goes to the semester's course list. `CourseHead.svelte` sets the title, a meta description from the catalog description and
-the canonical `/course/<code>` link; the web API renders the same tags on the server
-([decision 25](../decisions/0025-render-course-head-tags-on-the-server.md)).
+to requisites"; opened fresh, it goes to the semester's course list. `CourseHead.svelte` sets the title and, for a
+course reached inside the app, a meta description from the catalog description; the web API writes the page's tags on
+the server, and the layout keeps the canonical `/course/<code>` link
+([decision 47](../decisions/0047-serve-every-page-with-its-own-head-tags-and-status.md)).
 
 `CourseDetailPanel.svelte` stacks the same sections into a side panel for the Courses page (`?course=` there), with
 the calendar before the sections. Its header matches the page's narrow layout: the number, the title, the same

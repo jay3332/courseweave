@@ -17,6 +17,7 @@
   import { FCE_SORTS, hasSectionFilters } from "$lib/core/explorer/filters";
   import { codeOf } from "$lib/core/requisite-format";
   import { coursePath } from "$lib/core/routes";
+  import { departmentPage, departmentTitle } from "$lib/core/seo";
   import type { Course } from "$lib/core/types";
   import { ALL_SEMESTERS, semesterOptions } from "$lib/state";
   import CourseDetailPanel from "$lib/features/course/CourseDetailPanel.svelte";
@@ -39,6 +40,7 @@
   const x = new Explorer();
   const url = x.url;
   const query = $derived(url.query);
+  const department = $derived(departmentPage(page.url.searchParams));
 
   $effect(() => url.sync(page.url.searchParams));
   $effect(() => url.followSearch());
@@ -186,13 +188,8 @@
 
 <svelte:window onkeydown={onwindowkeydown} />
 
-<Title value={x.allMode ? "All semesters" : x.termMeta?.name} />
-
-<svelte:head>
-  {#if query.course !== null}
-    <link rel="canonical" href="{page.url.origin}{coursePath(query.course)}" />
-  {/if}
-</svelte:head>
+<!-- The course list is the home page; narrowed to one department it's that department's page (core/seo.ts). -->
+<Title value={department === null ? undefined : departmentTitle(department)} />
 
 {#snippet toolbar()}
   <ExplorerToolbar

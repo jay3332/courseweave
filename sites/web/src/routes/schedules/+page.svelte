@@ -48,6 +48,7 @@
   import SendToStellicDialog from "$lib/components/stellic/SendToStellicDialog.svelte";
   import ShareDialog from "$lib/features/schedules/ShareDialog.svelte";
   import { pageTerm } from "$lib/features/schedules/term-page.svelte";
+  import { toolTitle } from "$lib/core/seo";
   import WorkloadTotals from "$lib/features/schedules/WorkloadTotals.svelte";
 
   const t = pageTerm();
@@ -252,7 +253,8 @@
   }
 </script>
 
-<Title value="Schedules" />
+<!-- The final exams dialog is the final exam schedule's page (core/seo.ts). -->
+<Title value={toolTitle(finalsOpen ? "/finals" : "/schedules")} />
 
 {#snippet sessions()}
   {#if term}

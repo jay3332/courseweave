@@ -55,6 +55,16 @@ fn build_catalog(path: &Path) {
     )
     .unwrap();
     w.put_member("fce/summary", &json!({"15122": 4.5})).unwrap();
+    w.put_public(
+        "finals/F26",
+        &json!([
+            {"courseId": "15122", "section": "1", "title": "PRIN IMPER COMP", "date": "2026-12-13",
+             "start": 1050, "end": 1230, "mode": "In Person", "location": "DH 2210", "instructors": []},
+            {"courseId": "21127", "section": "A", "title": "CONCEPTS MATH", "date": "2026-12-14",
+             "start": 510, "end": 690, "mode": "Cancelled", "location": "Cancelled", "instructors": []},
+        ]),
+    )
+    .unwrap();
     w.put_raw(
         "big",
         Audience::Public,
@@ -230,6 +240,11 @@ impl Reply {
             .get(name)
             .map(|v| v.to_str().unwrap())
             .unwrap_or("")
+    }
+
+    /// `X-Robots-Tag`: `noindex` on what search engines shouldn't keep, empty otherwise.
+    fn robots(&self) -> &str {
+        self.header(header::HeaderName::from_static("x-robots-tag"))
     }
 
     fn code(&self) -> String {
@@ -1613,12 +1628,83 @@ async fn website_files_and_how_long_they_may_be_kept() {
     assert_eq!(version.status, StatusCode::OK);
     assert_eq!(version.header(header::CACHE_CONTROL), "no-cache");
 
-    // Any other path is the app's page, checked again each time.
-    for path in ["/", "/schedules", "/plan/anything"] {
+    // The app's pages are its page, checked again each time.
+    for path in ["/", "/schedules", "/profile/saved"] {
         let page = f.get(path, None).await;
         assert_eq!(page.status, StatusCode::OK, "{path}");
-        assert_eq!(page.text(), TEMPLATE, "{path}");
+        assert!(
+            page.text()
+                .contains("<div style=\"display: contents\"></div>"),
+            "{path}"
+        );
         assert_eq!(page.header(header::CACHE_CONTROL), "no-cache", "{path}");
+    }
+}
+
+/// A sample address for each of the website's routes, from its route files: `[param]` filled in, and an optional
+/// `[[param]]` both left out and filled in.
+fn website_routes() -> Vec<String> {
+    fn walk(dir: &Path, prefix: &str, out: &mut Vec<String>) {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap())
+            .collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if entry.path().is_dir() {
+                if let Some(optional) = name.strip_prefix("[[") {
+                    let _ = optional;
+                    walk(&entry.path(), prefix, out);
+                    walk(&entry.path(), &format!("{prefix}/sample"), out);
+                } else if name == "[code]" {
+                    walk(&entry.path(), &format!("{prefix}/15-122"), out);
+                } else if name.starts_with('[') {
+                    walk(&entry.path(), &format!("{prefix}/sample"), out);
+                } else {
+                    walk(&entry.path(), &format!("{prefix}/{name}"), out);
+                }
+            } else if name == "+page.svelte" {
+                let path = if prefix.is_empty() { "/" } else { prefix };
+                if !out.iter().any(|p| p == path) {
+                    out.push(path.to_owned());
+                }
+            }
+        }
+    }
+    let routes = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sites/web/src/routes");
+    let mut out = Vec::new();
+    walk(&routes, "", &mut out);
+    out
+}
+
+/// Every route the website has is a page here, so none of them answers 404; a route added there without being added
+/// to `app::pages` fails this.
+#[tokio::test]
+async fn every_website_route_is_served() {
+    let f = fixture();
+    let routes = website_routes();
+    assert!(routes.len() >= 12, "{routes:?}");
+    for expected in [
+        "/",
+        "/course/15-122",
+        "/plan",
+        "/profile",
+        "/profile/sample",
+        "/schedules/shared/sample",
+    ] {
+        assert!(
+            routes.iter().any(|r| r == expected),
+            "{expected} in {routes:?}"
+        );
+    }
+    for path in &routes {
+        let page = f.get(path, None).await;
+        assert_eq!(page.status, StatusCode::OK, "{path}");
+        assert!(
+            page.header(header::CONTENT_TYPE).starts_with("text/html"),
+            "{path}"
+        );
     }
 }
 
@@ -1628,6 +1714,7 @@ async fn course_pages_sitemap_and_robots() {
     let page = f.get("/course/15-122", None).await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.header(header::CONTENT_TYPE).starts_with("text/html"));
+    assert_eq!(page.robots(), "");
     let html = page.text();
     assert!(
         html.contains("<link rel=\"canonical\" href=\"https://courses.test/course/15-122\" />")
@@ -1637,15 +1724,47 @@ async fn course_pages_sitemap_and_robots() {
     );
     assert!(html.contains("&lt;careful&gt;"));
     assert!(!html.contains("<careful>"));
-    assert!(html.contains("Offered: Spring 2027, Fall 2026"));
-    assert_eq!(f.get("/course/15122", None).await.text(), html);
-    assert_eq!(f.get("/course/12-345", None).await.text(), TEMPLATE);
-    assert_eq!(
-        f.get("/course/99-999", None).await.text(),
-        TEMPLATE,
-        "code-only titles get no page"
+    assert!(html.contains("<h2>Semesters offered</h2><p>Spring 2027, Fall 2026</p>"));
+    // Its prerequisite has a page, so it's a link; its sections come with their times, lectures first.
+    assert!(html.contains("<h2>Prerequisites</h2><p><a href=\"/course/15-112\">15-112</a></p>"));
+    assert!(html.contains(
+        "<h2>Spring 2027 sections</h2><ul><li>Lecture 1: Mon, Wed, Fri 10:00 AM to 11:20 AM</li><li>Lecture 2: time to be announced</li><li>Section A: time to be announced</li>"
+    ));
+    // 15-112 is what the others need.
+    let intro = f.get("/course/15-112", None).await.text();
+    assert!(intro.contains("<h2>Courses that list 15-112 as a prerequisite</h2><ul><li><a href=\"/course/15-122\">15-122 Principles of Imperative Computation</a></li>"));
+    assert!(intro.contains("<a href=\"/course/21-127\">21-127 Concepts of Mathematics</a>"));
+    assert!(
+        !intro.contains("99-999"),
+        "a course without a page isn't linked"
     );
-    assert_eq!(f.get("/course/not-a-code", None).await.text(), TEMPLATE);
+
+    // A code written another way goes to the page's one address, keeping its query.
+    let moved = f.get("/course/15122?term=S27", None).await;
+    assert_eq!(moved.status, StatusCode::MOVED_PERMANENTLY);
+    assert_eq!(moved.header(header::LOCATION), "/course/15-122?term=S27");
+
+    // Not in the catalog, or not a code: the app's page with a 404, kept out of search engines.
+    for path in ["/course/12-345", "/course/not-a-code"] {
+        let missing = f.get(path, None).await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(missing.robots(), "noindex", "{path}");
+        let html = missing.text();
+        assert!(
+            html.contains("<title>Page not found | CMU Courses</title>"),
+            "{path}"
+        );
+        assert!(
+            html.contains("<div style=\"display: contents\"></div>"),
+            "{path}"
+        );
+        assert!(!html.contains("rel=\"canonical\""), "{path}");
+    }
+    // In the catalog by number only: the app shows it, and search engines skip it.
+    let bare = f.get("/course/99-999", None).await;
+    assert_eq!(bare.status, StatusCode::OK);
+    assert_eq!(bare.robots(), "noindex");
+    assert!(!bare.text().contains("rel=\"canonical\""));
 
     let sitemap = f.get("/sitemap.xml", None).await;
     assert!(
@@ -1654,28 +1773,32 @@ async fn course_pages_sitemap_and_robots() {
             .starts_with("application/xml")
     );
     let xml = sitemap.text();
-    assert!(xml.contains("<loc>https://courses.test/</loc>"));
-    for code in ["15-122", "15-112", "21-127", "15-445"] {
+    for path in [
+        "/",
+        "/schedules",
+        "/plan",
+        "/finals",
+        "/requisites",
+        "/?dept=Computer%20Science",
+        "/?dept=Mathematical%20Sciences",
+        "/course/15-122",
+        "/course/15-112",
+        "/course/21-127",
+        "/course/15-445",
+    ] {
         assert!(
-            xml.contains(&format!("<loc>https://courses.test/course/{code}</loc>")),
-            "{code}"
+            xml.contains(&format!("<loc>https://courses.test{path}</loc>")),
+            "{path}"
         );
     }
     assert!(!xml.contains("99-999"));
 
     let robots = f.get("/robots.txt", None).await.text();
-    for path in [
-        "/api/",
-        "/auth/",
-        "/schedules",
-        "/plan",
-        "/profile",
-        "/finals",
-        "/instructors",
-    ] {
-        assert!(robots.contains(&format!("Disallow: {path}\n")), "{path}");
-    }
+    assert!(robots.contains("Disallow: /auth/\n"));
+    assert!(!robots.contains("Disallow: /api/\n"));
     assert!(robots.contains("Sitemap: https://courses.test/sitemap.xml"));
+    // The API is open to crawlers, which need it to see a page, and tells them not to keep what it returns.
+    assert_eq!(f.get("/api/catalog/terms", None).await.robots(), "noindex");
 
     let no_site = fixture_with(Options {
         site: false,
@@ -1684,6 +1807,187 @@ async fn course_pages_sitemap_and_robots() {
     assert_eq!(
         no_site.get("/course/15-122", None).await.status,
         StatusCode::NOT_FOUND
+    );
+    assert_eq!(no_site.get("/", None).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn pages_say_what_they_are_and_where_they_live() {
+    let f = fixture();
+
+    let home = f.get("/", None).await;
+    assert_eq!(home.status, StatusCode::OK);
+    assert_eq!(home.robots(), "");
+    let html = home.text();
+    assert!(html.contains("<title>CMU Courses: Carnegie Mellon course search and planner</title>"));
+    assert!(html.contains("<link rel=\"canonical\" href=\"https://courses.test/\" />"));
+    assert!(html.contains("\"@type\":\"WebSite\""));
+    assert!(html.contains(
+        "<li><a href=\"/?dept=Computer%20Science\">Computer Science</a> (3 courses)</li>"
+    ));
+    assert!(html.contains(
+        "<li><a href=\"/?dept=Mathematical%20Sciences\">Mathematical Sciences</a> (1 course)</li>"
+    ));
+
+    // Sorting, searching and other filters are still the home page, filed under its one address.
+    for path in [
+        "/?sort=units",
+        "/?q=systems",
+        "/?dept=Computer%20Science&q=data",
+        "/?dept=Nowhere",
+    ] {
+        let html = f.get(path, None).await.text();
+        assert!(
+            html.contains("<link rel=\"canonical\" href=\"https://courses.test/\" />"),
+            "{path}"
+        );
+    }
+
+    // One department is that department's page.
+    let department = f
+        .get("/?dept=Computer%20Science&term=S27", None)
+        .await
+        .text();
+    assert!(
+        department
+            .contains("<title>Computer Science courses at Carnegie Mellon | CMU Courses</title>")
+    );
+    assert!(department.contains(
+        "<link rel=\"canonical\" href=\"https://courses.test/?dept=Computer%20Science\" />"
+    ));
+    assert!(department.contains("<p>3 courses at Carnegie Mellon University.</p>"));
+    assert!(
+        department
+            .contains("<li><a href=\"/course/15-445\">15-445 Database Systems</a>, 12 units</li>")
+    );
+    assert!(!department.contains("99-999"));
+    assert!(department.contains("\"@type\":\"ItemList\""));
+
+    // A course open beside the list is that course's page.
+    let beside = f.get("/?course=15-122&term=S27", None).await.text();
+    assert!(
+        beside.contains("<link rel=\"canonical\" href=\"https://courses.test/course/15-122\" />")
+    );
+    assert!(
+        beside.contains("<title>15-122 Principles of Imperative Computation | CMU Courses</title>")
+    );
+
+    // The tools.
+    for (path, title) in [
+        ("/schedules", "Schedule planner"),
+        ("/plan", "Degree planner"),
+        ("/requisites", "Prerequisite explorer"),
+    ] {
+        let page = f.get(&format!("{path}?term=S27"), None).await;
+        assert_eq!(page.status, StatusCode::OK, "{path}");
+        assert_eq!(page.robots(), "", "{path}");
+        let html = page.text();
+        assert!(
+            html.contains(&format!("<title>{title} | CMU Courses</title>")),
+            "{path}"
+        );
+        assert!(
+            html.contains(&format!(
+                "<link rel=\"canonical\" href=\"https://courses.test{path}\" />"
+            )),
+            "{path}"
+        );
+        assert!(html.contains(&format!("<h1>{title}</h1>")), "{path}");
+    }
+
+    // Someone's own pages, and pages that need a sign-in, are served and kept out of search engines.
+    for path in [
+        "/profile",
+        "/profile/taken",
+        "/instructors",
+        "/instructors/someone",
+        "/invite/abc",
+        "/schedules/shared/abc",
+        "/requisites/15-122",
+        "/dev/ui",
+    ] {
+        let page = f.get(path, None).await;
+        assert_eq!(page.status, StatusCode::OK, "{path}");
+        assert_eq!(page.robots(), "noindex", "{path}");
+        assert!(!page.text().contains("rel=\"canonical\""), "{path}");
+    }
+    assert!(
+        f.get("/schedules/shared/abc", None)
+            .await
+            .text()
+            .contains("<meta property=\"og:title\" content=\"Shared schedule\" />")
+    );
+
+    // Not a page: a 404 with the app's page; with a trailing slash, the address without it.
+    for path in ["/nope", "/plan/anything", "/course", "/favicon.png"] {
+        let missing = f.get(path, None).await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(missing.robots(), "noindex", "{path}");
+        assert_eq!(missing.header(header::CACHE_CONTROL), "no-store", "{path}");
+        assert!(
+            missing
+                .text()
+                .contains("<title>Page not found | CMU Courses</title>"),
+            "{path}"
+        );
+    }
+    for (path, to) in [
+        ("/plan/", "/plan"),
+        ("/course/15-122/?term=S27", "/course/15-122?term=S27"),
+        ("/index.html", "/"),
+    ] {
+        let moved = f.get(path, None).await;
+        assert_eq!(moved.status, StatusCode::MOVED_PERMANENTLY, "{path}");
+        assert_eq!(moved.header(header::LOCATION), to, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn the_final_exam_schedule_is_a_page() {
+    let f = fixture();
+    // The newest term with a schedule, as a table; the same page where the app shows it, in the schedules page's
+    // dialog.
+    for path in [
+        "/finals",
+        "/schedules?finals=1",
+        "/finals?term=F26",
+        "/finals?term=S27",
+    ] {
+        let page = f.get(path, None).await;
+        assert_eq!(page.status, StatusCode::OK, "{path}");
+        assert_eq!(page.robots(), "", "{path}");
+        let html = page.text();
+        assert!(
+            html.contains("<title>Final exam schedule | CMU Courses</title>"),
+            "{path}"
+        );
+        assert!(
+            html.contains("<link rel=\"canonical\" href=\"https://courses.test/finals\" />"),
+            "{path}"
+        );
+        assert!(
+            html.contains(
+                "<h2>Fall 2026 final exams</h2><p>2 exams at Carnegie Mellon University.</p>"
+            ),
+            "{path}"
+        );
+        assert!(
+            html.contains(
+                "<tr><td><a href=\"/course/15-122\">15-122 Principles of Imperative Computation</a></td><td>1</td><td>Sun, Dec 13</td><td>5:30 PM to 8:30 PM</td><td>DH 2210</td></tr>"
+            ),
+            "{path}"
+        );
+        assert!(
+            html.contains("<td>Mon, Dec 14</td><td>8:30 AM to 11:30 AM</td><td>Cancelled</td>"),
+            "{path}"
+        );
+    }
+    // The schedules page without the dialog is the planner.
+    assert!(
+        f.get("/schedules", None)
+            .await
+            .text()
+            .contains("<title>Schedule planner | CMU Courses</title>")
     );
 }
 

@@ -149,6 +149,24 @@ The stores are plain TypeScript classes that keep their state in cells: `runeCel
 creates the website's instances. Reading a store's getter in markup, `$derived` or `$effect` tracks it, and every change
 replaces values rather than mutating them, so components can compare by reference.
 
+## Head tags
+
+What a page tells search engines comes from the web API, which serves each page with its title, description,
+canonical link and a plain copy of its content
+([decision 47](decisions/0047-serve-every-page-with-its-own-head-tags-and-status.md)). The website keeps the document
+in step as the student moves between pages:
+
+- `core/seo.json` has the titles and descriptions both sides use (the home page, a department's page, the tools);
+  `core/seo.ts` reads it and has `canonicalPath()`, the one address a page is filed under (or null for a page kept
+  out of search engines), and `pageDescription()`. Change a title there, not in a page.
+- `Title.svelte` sets `<title>`: `value` for "Name | CMU Courses", nothing for the home page's own.
+- `components/shell/head.ts`: the root layout calls `syncHead(page.url)` on every navigation, which points the
+  canonical link at the page's address (or removes it) and sets the description, leaving the server's where it
+  already wrote this page's (`data-for` on the tag). `removeStaticContent()` drops the server's plain copy
+  (`#static-content`) once the app has started; `app.html` hides it before that.
+- A new route needs a line in `app::pages` in the web API (a test there fails without it), and an entry in `seo.json`
+  if search engines should list it.
+
 ## API types
 
 `src/lib/api/openapi.json` is the web API's OpenAPI document, written by `cargo run -p courses-web-api -- openapi`.

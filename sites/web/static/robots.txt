@@ -1,10 +1,5 @@
 # The web API serves the real robots.txt, with the sitemap's full address (crates/courses-web-api/src/seo.rs).
-# This copy, for a build served on its own, keeps crawlers off the same pages.
+# This copy, for a build served on its own, says the same.
 User-agent: *
-Disallow: /api/
 Disallow: /auth/
-Disallow: /schedules
-Disallow: /plan
-Disallow: /profile
-Disallow: /finals
-Disallow: /instructors
+Disallow: /api/syllabi/

@@ -1,0 +1,29 @@
+{
+  "siteName": "CMU Courses",
+  "home": {
+    "title": "CMU Courses: Carnegie Mellon course search and planner",
+    "description": "Search Carnegie Mellon courses with prerequisites, sections and FCE course evaluations. Build conflict-free schedules and plan your degree."
+  },
+  "department": {
+    "title": "{name} courses at Carnegie Mellon",
+    "description": "{name} courses at Carnegie Mellon University: units, prerequisites, sections and the semesters each course is offered."
+  },
+  "pages": {
+    "/schedules": {
+      "title": "Schedule planner",
+      "description": "Build a Carnegie Mellon class schedule: pick sections, see time conflicts on a week calendar, compare options, and export to your calendar, Stellic or SIO."
+    },
+    "/plan": {
+      "title": "Degree planner",
+      "description": "Plan every semester of a Carnegie Mellon degree: check prerequisites, track units and workload, and audit the requirements of your major and minors."
+    },
+    "/finals": {
+      "title": "Final exam schedule",
+      "description": "Carnegie Mellon final exam dates, times and rooms for every course, from the registrar's schedule. Look up an exam or see the finals for your own schedule."
+    },
+    "/requisites": {
+      "title": "Prerequisite explorer",
+      "description": "See what each Carnegie Mellon course requires and what it unlocks: prerequisite and corequisite chains as a graph or a list."
+    }
+  }
+}

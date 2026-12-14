@@ -22,7 +22,7 @@ details.
 | Instructors: search, cards or rows, aggregate FCEs, teaching history and timetable | `/instructors`, `/instructors/[id]` | Member | [People](features/people.md) |
 | Friends: requests, invite links, sharing settings, friends taking a course, a friend's schedule | `/profile/friends`, `/invite/[token]`, course cards, schedules | Member | [People](features/people.md) |
 | Settings: theme, calendar display, account, delete my data | `/profile/settings` | Theme for everyone; the rest member | [People](features/people.md) |
-| Course pages for search engines and a sitemap | `/course/[code]`, `/sitemap.xml` | Public | [Web API](api/web-api.md) |
+| Pages for search engines: each page's own head tags, status and plain copy, department pages, the final exam schedule, a sitemap | every public page, `/?dept=CS`, `/finals`, `/sitemap.xml` | Public | [Web API](api/web-api.md#search-engines) |
 
 ## Boundaries
 

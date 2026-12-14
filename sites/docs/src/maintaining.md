@@ -30,7 +30,7 @@ CMU Courses has two different APIs. The browser uses `courses-web-api`, a Rust/A
 | `friends.rs` | Profiles, requests, invites, sharing consent, friends' schedules and courses |
 | `finals.rs` | SIO calendar parsing and personal final exam imports |
 | `syllabi.rs` | Member-only syllabus files from object storage or a directory |
-| `seo.rs` | Course page head tags, sitemap and robots.txt |
+| `seo.rs` | Each page's head tags, plain copy and status; the sitemap and robots.txt. Titles and descriptions shared with the website are in `sites/web/src/lib/core/seo.json` |
 | `account.rs` | Account deletion |
 | `tests.rs` | Router-level tests: ownership, revisions, validation, audiences, syllabi, SEO, friends, deletion, limits |
 | `crates/courses-index` | Catalog builder: raw inputs to `catalog.sqlite` ([catalog data](api/data.md)) |
