@@ -1,9 +1,10 @@
-// A degree plan drawn on a canvas, for "Save as image": the plan's name, programs and unit total, incoming credit,
-// then each academic year's semesters side by side with their courses and units. Drawn directly, like a schedule's
+// A degree plan drawn on a canvas, for "Save as image": the plan's name, programs and unit total, then each academic
+// year's semesters side by side with their courses and units. Drawn directly, like a schedule's
 // week (components/calendar/calendar-image.ts), so it doesn't depend on the page's width, layout or theme.
 //
-// The image is made to be passed around, so it leaves out what the page shows only to its owner or to CMU members:
-// grades, FCE hours and requisite warnings.
+// The image is made to be passed around, so it shows the semesters only: no incoming credit (AP, IB, transfer and
+// placements), and none of what the page shows only to its owner or to CMU members (grades, FCE hours and requisite
+// warnings).
 import {
   canvasPng,
   fitText,
@@ -21,7 +22,7 @@ import { termLabel } from "../../core/requisites.ts";
 import { gridRows } from "./grid.ts";
 
 export interface PlanImageRow {
-  /** "15-122", or "Transfer" or "Units" for credit without a course. */
+  /** "15-122", or "Transfer" for credit without a course. */
   code: string;
   title: string;
   units: number;
@@ -29,8 +30,6 @@ export interface PlanImageRow {
   passFail?: boolean;
   /** From the academic record: drawn quieter than a planned course. */
   recorded?: boolean;
-  /** Incoming credit: "Exam", "Transfer", "Placement" or "Course". */
-  kind?: string;
 }
 
 export interface PlanImageTerm {
@@ -56,26 +55,20 @@ export interface PlanImageModel {
   programs: string[];
   /** "Fall 2026 to Spring 2030"; null for a plan without semesters. */
   span: string | null;
+  /** The units of the semesters shown. */
   totalUnits: number;
-  incoming: { units: number; rows: PlanImageRow[] } | null;
   years: PlanImageYear[];
 }
 
 /** What the image reads of the plan page (PlanPageContext has all of it). */
 export interface PlanImageInput {
   plan: { name: string; startTerm: string };
-  derived: Pick<PlanDerived, "columns" | "incoming" | "unitsOf" | "totalUnits">;
+  derived: Pick<PlanDerived, "columns" | "unitsOf">;
   catalog: CatalogIndex | null;
   audit: AuditResult | null;
-  lookup(courseId: string): Pick<CourseInfo, "code" | "title" | "units">;
+  lookup(courseId: string): Pick<CourseInfo, "title">;
 }
 
-const INCOMING_KIND = {
-  exam: "Exam",
-  transfer: "Transfer",
-  waiver: "Placement",
-  taken: "Course",
-} as const;
 const PHASE_TAG = { past: "Completed", current: "In progress", future: null } as const;
 
 /** What the image shows, from what the plan page shows. Grades stay out of it. */
@@ -115,17 +108,6 @@ export function planImageModel(input: PlanImageInput): PlanImageModel {
       }),
     );
 
-  const credit = derived.incoming.map((entry): PlanImageRow => {
-    const info = entry.courseId === null ? null : lookup(entry.courseId);
-    return {
-      code: info?.code ?? "Units",
-      title: entry.label ?? info?.title ?? entry.institution ?? "General credit",
-      units: entry.source === "waiver" ? 0 : (entry.units ?? info?.units ?? 0),
-      kind: INCOMING_KIND[entry.source],
-      recorded: true,
-    };
-  });
-
   const first = columns[0]?.term;
   const last = columns.at(-1)?.term;
   return {
@@ -139,11 +121,7 @@ export function planImageModel(input: PlanImageInput): PlanImageModel {
         : first === last
           ? termLabel(first)
           : `${termLabel(first)} to ${termLabel(last)}`,
-    totalUnits: derived.totalUnits,
-    incoming:
-      credit.length === 0
-        ? null
-        : { units: credit.reduce((n, row) => n + row.units, 0), rows: credit },
+    totalUnits: years.reduce((n, year) => n + year.units, 0),
     years,
   };
 }
@@ -169,8 +147,6 @@ const HEADER_GAP = 24;
 const CODE_W = 62;
 /** The units column at a row's right end. */
 const UNITS_W = 30;
-/** Between the columns of incoming credit. */
-const CREDIT_GAP = 24;
 /** Most browsers draw canvases far larger; iOS Safari stops near 16.7 million pixels. */
 const MAX_PIXELS = 16_000_000;
 
@@ -186,7 +162,6 @@ export interface PlanImageLayout {
   height: number;
   /** Semesters across: two, or three when a year has a summer. */
   cols: number;
-  incoming: PlanImageBox | null;
   /** Each year's top (its heading) and its semesters' cards, as tall as the year's longest semester. */
   years: { y: number; cards: PlanImageBox[] }[];
 }
@@ -200,14 +175,6 @@ export function planImageLayout(model: PlanImageModel): PlanImageLayout {
   const cols = Math.max(2, ...model.years.map((year) => year.terms.length));
   const inner = cols * CARD_W + (cols - 1) * GAP;
   let y = PAD + TITLE_H + (hasSecondLine(model) ? SECOND_H : 0) + HEADER_GAP;
-
-  let incoming: PlanImageBox | null = null;
-  if (model.incoming !== null) {
-    const lines = Math.ceil(model.incoming.rows.length / cols);
-    incoming = { x: PAD, y, w: inner, h: HEAD_H + BODY_PAD * 2 + lines * ROW_H };
-    y += incoming.h + YEAR_GAP;
-  }
-
   const years = model.years.map((year) => {
     // An empty semester still has one line, "No courses yet".
     const lines = Math.max(1, ...year.terms.map((term) => term.rows.length));
@@ -225,12 +192,10 @@ export function planImageLayout(model: PlanImageModel): PlanImageLayout {
     };
   });
 
-  const drawn = incoming !== null || years.length > 0;
   return {
     width: PAD * 2 + inner,
-    height: y - (drawn ? YEAR_GAP : HEADER_GAP) + PAD,
+    height: y - (years.length > 0 ? YEAR_GAP : HEADER_GAP) + PAD,
     cols,
-    incoming,
     years,
   };
 }
@@ -297,7 +262,7 @@ function drawCardHead(
   ctx.fillRect(box.x + 1, box.y + HEAD_H, box.w - 2, 1);
 }
 
-/** One course: code, title cut to fit, then "P/F" or the credit's kind, and units at the right. */
+/** One course: code, title cut to fit, then "P/F", and units at the right. */
 function drawRow(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -312,12 +277,6 @@ function drawRow(
   ctx.fillStyle = quiet ? C.muted : C.ink;
   ctx.fillText(fmt(row.units), x + w, base);
   let end = x + w - UNITS_W;
-  if (row.kind !== undefined) {
-    ctx.font = `400 11px ${F}`;
-    ctx.fillStyle = C.muted;
-    ctx.fillText(row.kind, end, base);
-    end -= ctx.measureText(row.kind).width + 8;
-  }
   if (row.passFail === true) {
     ctx.beginPath();
     ctx.roundRect(end - 26, base - 12, 26, 16, 4);
@@ -371,7 +330,7 @@ function drawHeader(ctx: CanvasRenderingContext2D, model: PlanImageModel, width:
 /** Draws the plan. */
 export function drawPlan(model: PlanImageModel): HTMLCanvasElement {
   const layout = planImageLayout(model);
-  const { width, height, cols } = layout;
+  const { width, height } = layout;
   const scale = planImageScale(width, height);
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(width * scale);
@@ -383,21 +342,6 @@ export function drawPlan(model: PlanImageModel): HTMLCanvasElement {
   ctx.fillRect(0, 0, width, height);
   ctx.textBaseline = "alphabetic";
   drawHeader(ctx, model, width);
-
-  if (model.incoming !== null && layout.incoming !== null) {
-    const box = layout.incoming;
-    drawCard(ctx, box);
-    drawCardHead(ctx, box, {
-      label: "Incoming credit",
-      tag: null,
-      units: fmt(model.incoming.units),
-    });
-    const colW = (box.w - INSET * 2 - (cols - 1) * CREDIT_GAP) / cols;
-    model.incoming.rows.forEach((row, i) => {
-      const x = box.x + INSET + (i % cols) * (colW + CREDIT_GAP);
-      drawRow(ctx, x, box.y + HEAD_H + BODY_PAD + Math.floor(i / cols) * ROW_H, colW, row);
-    });
-  }
 
   model.years.forEach((year, i) => {
     const at = layout.years[i];

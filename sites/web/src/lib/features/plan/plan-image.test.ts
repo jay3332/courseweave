@@ -47,19 +47,10 @@ function column(
 function input(columns: ColumnView[], extra: Partial<PlanImageInput> = {}): PlanImageInput {
   return {
     plan: { name: "Four years", startTerm: columns[0]?.term ?? "F26" },
-    derived: {
-      columns,
-      incoming: [],
-      unitsOf: (id) => TITLES[id]?.units ?? null,
-      totalUnits: columns.reduce((n, c) => n + c.totals.units, 0),
-    },
+    derived: { columns, unitsOf: (id) => TITLES[id]?.units ?? null },
     catalog: null,
     audit: null,
-    lookup: (id) => ({
-      code: `${id.slice(0, 2)}-${id.slice(2)}`,
-      title: TITLES[id]?.title,
-      units: TITLES[id]?.units ?? null,
-    }),
+    lookup: (id) => ({ title: TITLES[id]?.title }),
     ...extra,
   };
 }
@@ -140,46 +131,25 @@ describe("planImageModel", () => {
     expect(model.programs).toEqual(["BS in Computer Science", "Minor in Machine Learning"]);
   });
 
-  it("lists incoming credit with its kind, and placements at no units", () => {
-    const columns = [column("F26", "future")];
-    const base = input(columns);
-    const model = planImageModel({
-      ...base,
-      derived: {
-        ...base.derived,
-        incoming: [
-          { id: "e1", courseId: "21127", source: "exam", units: 10, label: "AP Calculus BC" },
-          { id: "w1", courseId: "15122", source: "waiver" },
-          { id: "t1", courseId: null, source: "transfer", units: 9, institution: "Pitt" },
-        ],
-      },
-    });
-    expect(model.incoming).toEqual({
-      units: 19,
-      rows: [
-        { code: "21-127", title: "AP Calculus BC", units: 10, kind: "Exam", recorded: true },
-        {
-          code: "15-122",
-          title: "Principles of Imperative Computation",
-          units: 0,
-          kind: "Placement",
-          recorded: true,
-        },
-        { code: "Units", title: "Pitt", units: 9, kind: "Transfer", recorded: true },
-      ],
-    });
+  it("leaves incoming credit out, and totals the semesters it shows", () => {
+    const model = planImageModel(
+      input([
+        column("F26", "past", { recorded: [taken] }),
+        column("S27", "future", { planned: [{ id: "p1", courseId: "21127" }] }),
+      ]),
+    );
+    expect(model.totalUnits).toBe(24);
+    expect(Object.keys(model)).toEqual(["title", "programs", "span", "totalUnits", "years"]);
   });
 });
 
-function model(terms: number[][], incoming = 0): PlanImageModel {
+function model(terms: number[][]): PlanImageModel {
   const row = { code: "15-122", title: "Imperative", units: 12 };
   return {
     title: "Plan",
     programs: [],
     span: "Fall 2026",
     totalUnits: 0,
-    incoming:
-      incoming === 0 ? null : { units: 0, rows: Array.from({ length: incoming }, () => row) },
     years: terms.map((year, i) => ({
       label: `Year ${i + 1}`,
       units: 0,
@@ -231,18 +201,6 @@ describe("planImageLayout", () => {
     const empty = planImageLayout(model([[0, 0]]));
     const one = planImageLayout(model([[1, 0]]));
     expect(empty.height).toBe(one.height);
-  });
-
-  it("puts incoming credit above the years, in as many columns as there are semesters across", () => {
-    const without = planImageLayout(model([[3, 3]]));
-    const layout = planImageLayout(model([[3, 3]], 5));
-    expect(layout.incoming?.w).toBe(layout.width - 64);
-    // Five entries in two columns: three lines.
-    expect(layout.incoming?.h).toBe(44 + 16 + 3 * 26);
-    expect(layout.height - without.height).toBe((layout.incoming?.h ?? 0) + 24);
-    expect(layout.years[0]?.y).toBeGreaterThan(
-      (layout.incoming?.y ?? 0) + (layout.incoming?.h ?? 0),
-    );
   });
 });
 
