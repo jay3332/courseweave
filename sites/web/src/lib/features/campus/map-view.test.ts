@@ -1,0 +1,138 @@
+/* oxlint-disable typescript/no-floating-promises -- node:test awaits describe and it itself */
+import { describe, it } from "node:test";
+import { expect } from "../../testing.ts";
+import {
+  between,
+  boxAround,
+  centerOf,
+  clampScale,
+  contains,
+  fitBox,
+  keepInside,
+  MAX_SCALE,
+  MIN_SCALE,
+  panBy,
+  placeLabels,
+  toCampus,
+  toScreen,
+  union,
+  zoomAbout,
+} from "./map-view.ts";
+
+const size = { width: 800, height: 600 };
+
+describe("map view", () => {
+  it("fits a box in the middle of the map with padding", () => {
+    // 1000 m by 500 m into 800 by 600 less 50 a side: the width decides, 0.7 px a meter.
+    const view = fitBox([1000, -2000, 2000, -1500], size, { padding: 50 });
+    expect(view.scale).toBeCloseTo(0.7);
+    expect(centerOf(view, size)[0]).toBeCloseTo(1500);
+    expect(centerOf(view, size)[1]).toBeCloseTo(-1750);
+    expect(toScreen(view, [1000, -1750])[0]).toBeCloseTo(50);
+    expect(toScreen(view, [2000, -1750])[0]).toBeCloseTo(750);
+  });
+
+  it("shows a small box with some campus around it instead of magnifying it", () => {
+    // One building 40 m across: 250 m show across the shorter side (600 - 80 px), not 40.
+    const view = fitBox([1500, -1800, 1540, -1760], size, { padding: 40 });
+    expect(view.scale).toBeCloseTo(520 / 250);
+    expect(centerOf(view, size)[0]).toBeCloseTo(1520);
+    // A point is fitted the same way.
+    expect(fitBox([5, 5, 5, 5], size).scale).toBeCloseTo(520 / 250);
+  });
+
+  it("keeps the scale within the zoom limits", () => {
+    expect(clampScale(100)).toBe(MAX_SCALE);
+    expect(clampScale(0)).toBe(MIN_SCALE);
+    // 100 km of box can't be shown: the scale stops at the smallest.
+    expect(fitBox([0, 0, 100_000, 100_000], size).scale).toBe(MIN_SCALE);
+    expect(fitBox([0, 0, 10, 10], size, { minSpan: 1 }).scale).toBe(MAX_SCALE);
+  });
+
+  it("zooms about a pixel: what is under the pointer stays under it", () => {
+    const view = { scale: 0.5, x: 1000, y: -2000 };
+    const pixel = [200, 450] as const;
+    const before = toCampus(view, pixel);
+    const zoomed = zoomAbout(view, pixel, 2);
+    expect(zoomed.scale).toBe(2);
+    expect(toCampus(zoomed, pixel)[0]).toBeCloseTo(before[0]);
+    expect(toCampus(zoomed, pixel)[1]).toBeCloseTo(before[1]);
+    // Past the limit the scale stops there, still about the same point.
+    const most = zoomAbout(view, pixel, 50);
+    expect(most.scale).toBe(MAX_SCALE);
+    expect(toCampus(most, pixel)[0]).toBeCloseTo(before[0]);
+  });
+
+  it("pans by pixels", () => {
+    const view = { scale: 2, x: 100, y: 100 };
+    // Dragging 40 px right shows what was 20 m to the left.
+    expect(panBy(view, 40, -10)).toEqual({ scale: 2, x: 80, y: 105 });
+    expect(toScreen(panBy(view, 40, -10), [100, 100])).toEqual([40, -10]);
+  });
+
+  it("stops a drag that would take the campus out of view", () => {
+    const bounds = [1000, -2500, 3000, -1000] as const;
+    const inside = { scale: 1, x: 1500, y: -2000 };
+    expect(keepInside(inside, size, bounds)).toBe(inside);
+    // Far to the east: the middle of the map comes back to the campus's edge, at the same scale.
+    const kept = keepInside({ scale: 1, x: 9000, y: -2000 }, size, bounds);
+    expect(kept.scale).toBe(1);
+    expect(centerOf(kept, size)[0]).toBeCloseTo(3000);
+    expect(centerOf(kept, size)[1]).toBeCloseTo(-1700);
+  });
+
+  it("moves between two views evenly", () => {
+    const from = { scale: 0.5, x: 0, y: 0 };
+    const to = { scale: 2, x: 1000, y: 500 };
+    expect(between(from, to, 0, size)).toBe(from);
+    expect(between(from, to, 1, size)).toBe(to);
+    const half = between(from, to, 0.5, size);
+    // Halfway between 0.5 and 2 by ratio is 1.
+    expect(half.scale).toBeCloseTo(1);
+    const a = centerOf(from, size);
+    const b = centerOf(to, size);
+    expect(centerOf(half, size)[0]).toBeCloseTo((a[0] + b[0]) / 2);
+    expect(centerOf(half, size)[1]).toBeCloseTo((a[1] + b[1]) / 2);
+  });
+
+  it("measures boxes", () => {
+    expect(boxAround([])).toBeNull();
+    expect(
+      boxAround([
+        [3, -1],
+        [1, 4],
+        [2, 2],
+      ]),
+    ).toEqual([1, -1, 3, 4]);
+    expect(union(null, [0, 0, 1, 1])).toEqual([0, 0, 1, 1]);
+    expect(union([0, 0, 1, 1], [-2, 0.5, 0.5, 3])).toEqual([-2, 0, 1, 3]);
+    expect(contains([0, 0, 10, 10], [5, 10])).toBe(true);
+    expect(contains([0, 0, 10, 10], [12, 5])).toBe(false);
+    expect(contains([0, 0, 10, 10], [12, 5], 2)).toBe(true);
+  });
+
+  it("drops labels that would sit on one another, most important first", () => {
+    const label = (id: string, x: number, y: number, always = false) => ({
+      id,
+      x,
+      y,
+      width: 30,
+      height: 12,
+      always,
+    });
+    const kept = placeLabels([
+      label("GHC", 100, 100),
+      label("NSH", 120, 104),
+      label("WEH", 100, 130),
+      label("DH", 160, 100),
+    ]);
+    // NSH overlaps GHC, which came first; the others are clear of everything kept.
+    expect(kept.map((l) => l.id)).toEqual(["GHC", "WEH", "DH"]);
+    // A marker already on the map takes its room; a label that must show (it has a marker) shows anyway.
+    const taken = [{ x: 100, y: 100, width: 24, height: 24 }];
+    expect(
+      placeLabels([label("GHC", 100, 105), label("DH", 160, 100)], taken).map((l) => l.id),
+    ).toEqual(["DH"]);
+    expect(placeLabels([label("GHC", 100, 105, true)], taken).map((l) => l.id)).toEqual(["GHC"]);
+  });
+});

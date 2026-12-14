@@ -35,7 +35,7 @@ CMU Courses has two different APIs. The browser uses `courses-web-api`, a Rust/A
 | `tests.rs` | Router-level tests: ownership, revisions, validation, audiences, syllabi, SEO, friends, deletion, limits |
 | `crates/courses-index` | Catalog builder: raw inputs to `catalog.sqlite` ([catalog data](api/data.md)) |
 | `crates/courses-catalog` | The `catalog.sqlite` format: documents by audience, relational tables, full-text search |
-| `sites/web/src/routes/` | Pages: courses, course, requisites, instructors, schedules (with the finals dialog), plan, profile, invite |
+| `sites/web/src/routes/` | Pages: courses, course, requisites, instructors, schedules (with the finals and campus map dialogs), plan, profile, invite |
 | `sites/web/src/lib/features/` | One folder per area; see the [feature pages](features.md) |
 | `sites/web/src/lib/components/` | The design system (`ui`, `layout`, `shell`) and shared course, instructor and calendar components ([design system](design.md)) |
 | `sites/web/src/lib/core/` | Courseweave's UI-free modules (audits, requisites, plans, search, schedules, imports) and their tests |
@@ -43,6 +43,7 @@ CMU Courses has two different APIs. The browser uses `courses-web-api`, a Rust/A
 | `sites/web/src/lib/data/` | Catalog document loading and caching, the session, stale-deploy reloads |
 | `sites/web/src/lib/state/` | Server-backed stores for schedules, plans, the record, saved courses and preferences; drafts |
 | `sites/web/dev/` | The in-memory mock API for development and tests; the API type generator |
+| `scripts/build_campus.py` | The campus map data (`core/campus/campus.json`) from CMU Maps, CMU's building layer and OpenStreetMap ([campus map](features/campus.md#the-campus-data)) |
 | `scripts/scrape_programs.py` | Public CMU catalog requirement pages (not used by the catalog build yet) |
 | `scripts/publish_catalog.py` | Encrypted catalog publishing; never uploads personal data |
 

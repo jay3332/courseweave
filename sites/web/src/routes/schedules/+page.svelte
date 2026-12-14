@@ -1,5 +1,14 @@
 <script lang="ts">
-  import { CalendarClock, CalendarDays, Info, ListPlus, LogIn, RotateCw, WandSparkles } from "@lucide/svelte";
+  import {
+    CalendarClock,
+    CalendarDays,
+    Info,
+    ListPlus,
+    LogIn,
+    Map as MapIcon,
+    RotateCw,
+    WandSparkles,
+  } from "@lucide/svelte";
   import { tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { goto } from "$app/navigation";
@@ -22,9 +31,11 @@
   import { childSections, topSections } from "$lib/core/sections";
   import { buildScheduleView } from "$lib/core/state/schedule-view";
   import type { SectionChoice } from "$lib/core/state/store";
-  import type { Course } from "$lib/core/types";
+  import type { Course, Day } from "$lib/core/types";
   import { personal, schedules } from "$lib/state";
   import type { FriendSchedule } from "$lib/api/types";
+  import CommuteDialog from "$lib/features/campus/CommuteDialog.svelte";
+  import WalkSummary from "$lib/features/campus/WalkSummary.svelte";
   import FinalsDialog from "$lib/features/finals/FinalsDialog.svelte";
   import AddCourseSearch from "$lib/features/schedules/AddCourseSearch.svelte";
   import CopyField from "$lib/components/ui/CopyField.svelte";
@@ -223,6 +234,21 @@
     void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
   }
 
+  // `?map=1` opens the campus map for the shown schedule, so it can be linked to too.
+  const mapOpen = $derived(page.url.searchParams.get("map") === "1");
+  // Where the map opens: the day and mini of a rushed walk picked in the rail, else the session the calendar shows.
+  let mapStart = $state<{ day: Day | null; mini: number | null }>({ day: null, mini: null });
+
+  // (No optional parameters here: this Svelte version leaves their question marks in the compiled script.)
+  function setMap(open: boolean, day: Day | null = null, startMini: number | null = null): void {
+    if (open) mapStart = { day, mini: startMini ?? mini };
+    if (open === mapOpen) return;
+    const url = new URL(page.url);
+    if (open) url.searchParams.set("map", "1");
+    else url.searchParams.delete("map");
+    void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+  }
+
   function applySections(sections: Record<string, SectionChoice>): void {
     schedules.setSections(target(), sections);
   }
@@ -379,6 +405,11 @@
       <RailGroup title="Workload">
         <ScheduleWorkload entries={view.entries} {term} />
       </RailGroup>
+      {#if signedIn && view.placed.length > 0}
+        <RailGroup title="Walks between classes">
+          <WalkSummary {view} {term} onopen={(day, startMini) => setMap(true, day ?? null, startMini ?? null)} />
+        </RailGroup>
+      {/if}
       {#if signedIn && termId}
         <RailGroup title="Compare with a friend">
           <FriendOverlay {termId} termName={term.meta.name} onchange={(value) => (overlay = value)} />
@@ -407,6 +438,12 @@
             class="h-10 @max-[34rem]/toolbar:w-10 @max-[34rem]/toolbar:px-0 lg:h-9"
             title="Final exams"
             onclick={() => setFinals(true)}><span class="@max-[34rem]/toolbar:sr-only">Finals</span></Button
+          >
+          <Button
+            icon={MapIcon}
+            class="h-10 @max-[34rem]/toolbar:w-10 @max-[34rem]/toolbar:px-0 lg:h-9"
+            title="Campus map and walks between classes"
+            onclick={() => setMap(true)}><span class="@max-[34rem]/toolbar:sr-only">Map</span></Button
           >
           {#if active}
             <ExportMenu
@@ -535,6 +572,14 @@
     {term}
     entries={view.entries}
     scheduleName={active?.name ?? "Schedule 1"}
+  />
+  <CommuteDialog
+    bind:open={() => mapOpen, (value) => setMap(value)}
+    {term}
+    {view}
+    scheduleName={active?.name ?? "Schedule 1"}
+    startDay={mapStart.day}
+    startMini={mapStart.mini}
   />
   <ScheduleGenerator
     bind:open={generatorOpen}

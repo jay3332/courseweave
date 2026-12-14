@@ -104,6 +104,12 @@ download, a search of the semester's whole registrar schedule (`finals-table.ts`
 hasn't published it, and the SIO calendar import (`SioImport.svelte`) for exams its file lacks: two numbered steps
 with their buttons in the same order, "Export from SIO" (SIO in a new tab) and then "Upload SIO calendar".
 
+## Campus map and walks
+
+Map on the toolbar opens the schedule's classes and final exams on a campus map with the walks between them, and
+the rail's "Walks between classes" group lists the back-to-back classes that are a rush to get between. See
+[Campus map and walks](campus.md).
+
 ## Profile
 
 `/profile/schedules` (`features/profile/SchedulesSection.svelte`) lists every schedule, newest semester first, filtered
