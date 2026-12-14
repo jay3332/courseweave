@@ -17,7 +17,7 @@ details.
 | Schedule generator, .ics and image export, send to Stellic or SIO | `/schedules` | Public | [Schedules](features/schedules.md) |
 | Share links and the read-only shared view | `/schedules/shared/[token]` | Member to share; anyone to view | [Schedules](features/schedules.md) |
 | Final exams: the registrar's schedule matched to a schedule, conflict warnings, search, .ics, SIO import | Finals dialog on `/schedules` | Public; SIO import is member | [Schedules](features/schedules.md) |
-| Degree plan: programs, requirement audit, progress bar, semester grid with drag and drop, requisite problems, schedule links | `/plan` | Member for degree programs; drafts without | [Plan and record](features/plan-and-record.md) |
+| Degree plan: programs, requirement audit, progress bar, semester grid with drag and drop, requisite problems, schedule links, image export | `/plan` | Member for degree programs; drafts without | [Plan and record](features/plan-and-record.md) |
 | Academic record: SIO and Stellic PDF import in the browser, grades, exam and transfer credit, waivers, QPA | `/profile/taken`, `/profile/taking` | Member | [Plan and record](features/plan-and-record.md) |
 | Instructors: search, cards or rows, aggregate FCEs, teaching history and timetable | `/instructors`, `/instructors/[id]` | Member | [People](features/people.md) |
 | Friends: requests, invite links, sharing settings, friends taking a course, a friend's schedule | `/profile/friends`, `/invite/[token]`, course cards, schedules | Member | [People](features/people.md) |

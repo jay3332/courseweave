@@ -226,12 +226,12 @@ export function courseListText(view: ScheduleView, name: string, termName: strin
   return lines.join("\n");
 }
 
-/** A file name from a schedule name: no characters file systems refuse. */
-export function fileName(name: string): string {
+/** A file name from a schedule's or a plan's name: no characters file systems refuse. */
+export function fileName(name: string, fallback = "schedule"): string {
   return (
     name
       .replaceAll(/[\\/:*?"<>|]+/gu, " ")
       .replaceAll(/\s+/gu, " ")
-      .trim() || "schedule"
+      .trim() || fallback
   );
 }

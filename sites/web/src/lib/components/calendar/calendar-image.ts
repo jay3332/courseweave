@@ -1,6 +1,7 @@
 // A week calendar drawn on a canvas, for "Save as image". Drawn directly rather than captured from the page, so it
 // doesn't depend on the page's scroll, width or theme and needs no library. Light colors, the palette of
 // routes/layout.css.
+import { canvasPng, fitText as fit, IMAGE_COLORS, IMAGE_FONT } from "$lib/components/ui/canvas";
 import { colorIndex } from "$lib/core/colors";
 import type { CalendarDisplay } from "$lib/core/state/store";
 import { DAY_SHORT, formatTimeRange } from "$lib/core/time";
@@ -19,13 +20,13 @@ const PALETTE = [
   "#b45a22",
   "#546679",
 ];
-const PAPER = "#ffffff";
-const INK = "#4a5662";
-const STRONG = "#1e1e1e";
-const MUTED = "#7a8fa3";
-const LINE = "#d9e1e7";
-const DANGER = "#c4314b";
-const FONT = 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const PAPER = IMAGE_COLORS.surface;
+const INK = IMAGE_COLORS.ink;
+const STRONG = IMAGE_COLORS.strong;
+const MUTED = IMAGE_COLORS.muted;
+const LINE = IMAGE_COLORS.line;
+const DANGER = IMAGE_COLORS.danger;
+const FONT = IMAGE_FONT;
 
 export interface CalendarImageOptions {
   title: string;
@@ -48,14 +49,6 @@ function mix(a: string, b: string, amount: number): string {
   const [br, bg, bb] = rgb(b);
   const c = (x: number, y: number) => Math.round(x * amount + y * (1 - amount));
   return `rgb(${c(ar, br)}, ${c(ag, bg)}, ${c(ab, bb)})`;
-}
-
-/** `text` cut with an ellipsis to fit `width`. */
-function fit(ctx: CanvasRenderingContext2D, text: string, width: number): string {
-  if (ctx.measureText(text).width <= width) return text;
-  let cut = text;
-  while (cut.length > 1 && ctx.measureText(`${cut}\u2026`).width > width) cut = cut.slice(0, -1);
-  return `${cut}\u2026`;
 }
 
 function roundRect(
@@ -241,11 +234,5 @@ export function calendarPng(
   blocks: readonly CalendarBlock[],
   options: CalendarImageOptions,
 ): Promise<Blob> {
-  const canvas = drawCalendar(blocks, options);
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob === null) reject(new Error("The browser couldn't make the image."));
-      else resolve(blob);
-    }, "image/png");
-  });
+  return canvasPng(drawCalendar(blocks, options));
 }

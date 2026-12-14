@@ -21,9 +21,18 @@ beside its requirements:
 - **Title row** (`PlanHeader.svelte`, at the top of the semesters column, level with the requirements heading; no band
   above the page): the plan's name as the page title (click it to rename in place; Enter saves, Escape cancels), a
   chevron beside it that lists the student's plans and "New plan" (same programs and start), and on the right the
-  Cards/Detailed switch (icons only below 1280px) and the plan's options: rename, duplicate, send to Stellic (a script
-  for the student's own Stellic tab, `core/stellic-export.ts`), import from Stellic, delete. On phones, under it, the
-  button that opens the rail's sheet ("Programs and requirements") and the progress bar in one line.
+  Cards/Detailed switch (icons only below 1280px) and the plan's options: rename, duplicate, save as an image, send to
+  Stellic (a script for the student's own Stellic tab, `core/stellic-export.ts`), import from Stellic, delete. On
+  phones, under it, the button that opens the rail's sheet ("Programs and requirements") and the progress bar in one
+  line.
+- **Save as image** (`plan-image.ts`, not in Courseweave): a PNG of the whole plan, named after it. `planImageModel()`
+  takes what the page shows (the plan's name, the chosen programs, the unit total, incoming credit, and each academic
+  year's semesters with their courses, units and "P/F"), `planImageLayout()` places it (semesters two across, three
+  when a year has a summer, each year's cards as tall as its longest semester; years without a semester are left
+  out), and `drawPlan()` draws it on a canvas, like a schedule's week: always light, whatever the page's width,
+  layout or theme (`components/ui/canvas.ts` has the palette and text fitting both drawings share). The image is made
+  to be passed around, so it leaves out grades, FCE hours and requisite warnings. It is drawn at twice its size, or
+  less for a plan so long that the canvas would pass what iOS Safari can draw.
 - **Rail** (`PlanRail.svelte`, a sheet on phones): the programs (`audit/ProgramPicker.svelte`: each with its
   requirements version by entry year and campus, its concentrations, any number of them, pressed again to clear, and
   what's checked alongside, with gen eds Stellic splits by entry year at the plan's

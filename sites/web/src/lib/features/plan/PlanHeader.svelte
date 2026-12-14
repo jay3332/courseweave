@@ -1,10 +1,22 @@
 <script lang="ts">
   // The plan page's band above the semesters (decision 44): the plan's name as the page title (click to rename), a
-  // switcher beside it listing the student's plans and "New plan", and the plan's options (rename, duplicate, send to
-  // and import from Stellic, delete). On phones, where the rail with the
+  // switcher beside it listing the student's plans and "New plan", and the plan's options (rename, duplicate, save as
+  // an image, send to and import from Stellic, delete). On phones, where the rail with the
   // programs and numbers is a sheet, the button that opens it and the plan's progress in a line.
   // Courseweave's features/degree/PlanHeader.tsx.
-  import { Check, ChevronDown, Copy, FileUp, LayoutGrid, Pencil, Plus, Send, Table2, Trash2 } from "@lucide/svelte";
+  import {
+    Check,
+    ChevronDown,
+    Copy,
+    FileUp,
+    Image,
+    LayoutGrid,
+    Pencil,
+    Plus,
+    Send,
+    Table2,
+    Trash2,
+  } from "@lucide/svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { tick } from "svelte";
   import { goto } from "$app/navigation";
@@ -14,15 +26,18 @@
   import Button from "$lib/components/ui/Button.svelte";
   import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
   import Dialog from "$lib/components/ui/Dialog.svelte";
+  import { download } from "$lib/components/ui/download";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { planPath } from "$lib/core/routes";
   import SioImportButton from "$lib/features/record/SioImportButton.svelte";
+  import { fileName } from "$lib/features/schedules/planner";
   import { plans, preferences } from "$lib/state";
   import { planPage } from "./context";
   import DegreeProgressBar from "./DegreeProgressBar.svelte";
   import MenuItem from "./MenuItem.svelte";
   import { planNumbers } from "./numbers";
   import OptionsMenu from "./OptionsMenu.svelte";
+  import { planImageModel, planPng } from "./plan-image";
 
   const page = planPage();
   /** The layout switch shows only its icons below wide desktops. */
@@ -57,6 +72,15 @@
   function go(id: string): void {
     plans.setActivePlan(id);
     void goto(planPath(id), { keepFocus: true, noScroll: true });
+  }
+
+  /** The plan as a picture: every semester with its courses and units (plan-image.ts). */
+  async function saveImage(): Promise<void> {
+    try {
+      download(await planPng(planImageModel(page)), `${fileName(plan.name, "plan")}.png`);
+    } catch (error) {
+      toast(`Couldn't make the image. ${error instanceof Error ? error.message : ""}`, { kind: "error" });
+    }
   }
 
   function newPlan(): void {
@@ -134,6 +158,13 @@
     {#snippet children(close)}
       <MenuItem icon={Pencil} onclick={() => { close(); startRename(); }}>Rename</MenuItem>
       <MenuItem icon={Copy} onclick={() => { close(); go(plans.duplicatePlan(plan.id)); }}>Duplicate</MenuItem>
+      <MenuItem
+        icon={Image}
+        disabled={page.derived.columns.length === 0}
+        onclick={() => { close(); void saveImage(); }}
+      >
+        Save as image (.png)
+      </MenuItem>
       <MenuItem icon={Send} onclick={() => { close(); sending = true; }}>Send to Stellic</MenuItem>
       <MenuItem icon={FileUp} onclick={() => { close(); importer?.choose(); }}>Import from Stellic</MenuItem>
       <div role="separator" class="my-1.5 h-px bg-line"></div>
