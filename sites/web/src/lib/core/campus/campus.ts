@@ -1,7 +1,9 @@
 // The campus as the site knows it: buildings and the walkable paths between them, from campus.json
 // (scripts/build_campus.py; docs/src/features/campus.md). Buildings come from CMU Maps and CMU's public building
 // layer, paths from OpenStreetMap. Everything here is in meters on a flat plane, x east and y south (as a screen
-// draws), which is accurate to well under a meter across campus.
+// draws), which is accurate to well under a meter across campus. Signed-in students also get the rooms and the ways
+// through the buildings (./indoor.ts), which ride along as `indoor`.
+import type { Indoor } from "./indoor.ts";
 
 /** campus.json as the build script writes it. Coordinates are millionths of a degree north and east of `origin`. */
 export interface CampusData {
@@ -74,6 +76,10 @@ export interface Campus {
   /** The area the paths cover. */
   bounds: Box;
   byCode: Map<string, Building>;
+  /** Where a latitude and longitude fall on the plane. */
+  project: (latitude: number, longitude: number) => Point;
+  /** Rooms and the ways through buildings, when the student may see them (withIndoor). */
+  indoor?: Indoor;
 }
 
 const METERS_NORTH = 0.111_32;
@@ -128,6 +134,8 @@ export function indexCampus(data: CampusData): Campus {
     microEast * metersEast,
     -microNorth * METERS_NORTH,
   ];
+  const project = (latitude: number, longitude: number): Point =>
+    place((latitude - originNorth) * 1e6, (longitude - originEast) * 1e6);
 
   const buildings = data.buildings.map((b): Building => {
     const outlines = b.shape.map((ring) => {
@@ -207,7 +215,21 @@ export function indexCampus(data: CampusData): Campus {
     const building = byCode.get(code);
     if (building !== undefined && !byCode.has(alias)) byCode.set(alias, building);
   }
-  return { asOf: data.asOf, buildings, points, ways, graph: { start, to, cost }, bounds, byCode };
+  return {
+    asOf: data.asOf,
+    buildings,
+    points,
+    ways,
+    graph: { start, to, cost },
+    bounds,
+    byCode,
+    project,
+  };
+}
+
+/** The same campus with the rooms and indoor ways added: what a signed-in student's walks are worked out on. */
+export function withIndoor(campus: Campus, indoor: Indoor): Campus {
+  return { ...campus, indoor };
 }
 
 /** The building a Schedule of Classes code names, or undefined. */

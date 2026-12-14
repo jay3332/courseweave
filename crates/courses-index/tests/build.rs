@@ -320,3 +320,106 @@ fn documents_reach_the_right_audience() {
         .unwrap();
     assert_eq!(prereq, "15-112 (min C)");
 }
+
+/// Made-up campus documents, as `scripts/build_campus_indoor.py` leaves them: one JSON value and a newline.
+fn campus(root: &Path) {
+    put(
+        root,
+        "data/campus/indoor.json",
+        b"{\"floors\":[\"GHC-4\"]}\n",
+    );
+    put(
+        root,
+        "data/campus/floor/GHC-4.json",
+        b"{\"floor\":\"GHC-4\",\"rooms\":[]}\n",
+    );
+}
+
+/// The indoor graph and the floor plans are CMU's own: signed-in users get them, nobody else.
+#[test]
+fn campus_documents_are_for_members_only() {
+    let dir = tempfile::tempdir().unwrap();
+    inputs(dir.path());
+    campus(dir.path());
+    // Neither a floor's name nor a JSON file: both are left out.
+    put(dir.path(), "data/campus/floor/not a floor.json", b"{}\n");
+    put(dir.path(), "data/campus/floor/notes.txt", b"not JSON");
+    let summary = build(&options(dir.path(), "catalog.sqlite")).unwrap();
+    assert_eq!(summary.campus_documents, 2);
+    let reader = Reader::open(&summary.output).unwrap();
+
+    for name in ["campus/indoor", "campus/floor/GHC-4"] {
+        assert!(
+            matches!(reader.document(name, false).unwrap(), Lookup::MemberOnly),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        document(&reader, "campus/indoor", true).unwrap(),
+        json!({"floors": ["GHC-4"]})
+    );
+    assert_eq!(
+        document(&reader, "campus/floor/GHC-4", true).unwrap(),
+        json!({"floor": "GHC-4", "rooms": []})
+    );
+    let names: Vec<String> = reader
+        .document_names()
+        .unwrap()
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| name.starts_with("campus/"))
+        .collect();
+    assert_eq!(names, ["campus/floor/GHC-4", "campus/indoor"]);
+
+    // Without the files there are no such documents, and the build still succeeds.
+    std::fs::remove_dir_all(dir.path().join("data/campus")).unwrap();
+    let without = build(&options(dir.path(), "b/catalog.sqlite")).unwrap();
+    assert_eq!(without.campus_documents, 0);
+    let reader = Reader::open(&without.output).unwrap();
+    assert!(matches!(
+        reader.document("campus/indoor", true).unwrap(),
+        Lookup::Missing
+    ));
+}
+
+/// A machine without `data/campus` keeps the campus documents of the catalog it replaces.
+#[test]
+fn campus_documents_carry_over_from_an_earlier_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    inputs(dir.path());
+    campus(dir.path());
+    let full = build(&options(dir.path(), "a/catalog.sqlite")).unwrap();
+    let mut carried = options(dir.path(), "b/catalog.sqlite");
+    carried.carry_from = Some(full.output.clone());
+
+    // With the files there, they are read as usual and nothing is filed twice.
+    let both = build(&carried).unwrap();
+    assert_eq!(both.version, full.version);
+
+    std::fs::remove_dir_all(dir.path().join("data/campus")).unwrap();
+    let rebuilt = build(&carried).unwrap();
+    assert_eq!(rebuilt.campus_documents, 2);
+    assert_eq!(rebuilt.version, full.version);
+    let reader = Reader::open(&rebuilt.output).unwrap();
+    assert!(matches!(
+        reader.document("campus/indoor", false).unwrap(),
+        Lookup::MemberOnly
+    ));
+    assert_eq!(
+        document(&reader, "campus/floor/GHC-4", true).unwrap(),
+        json!({"floor": "GHC-4", "rooms": []})
+    );
+}
+
+#[test]
+fn a_campus_file_that_is_not_json_fails_the_build() {
+    let dir = tempfile::tempdir().unwrap();
+    inputs(dir.path());
+    campus(dir.path());
+    put(dir.path(), "data/campus/floor/WEH-5.json", b"{\"floor\":");
+    let error = match build(&options(dir.path(), "catalog.sqlite")) {
+        Ok(_) => panic!("the build read a truncated file"),
+        Err(error) => format!("{error:#}"),
+    };
+    assert!(error.contains("WEH-5.json is not valid JSON"), "{error}");
+}

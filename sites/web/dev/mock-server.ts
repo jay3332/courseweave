@@ -51,7 +51,7 @@ const DEFAULT_USER: MockUser = {
   isAdmin: false,
 };
 
-const MEMBER_ONLY = /^(?:teaching|fce\/.+|programs\/.+|syllabi\/.+)$/u;
+const MEMBER_ONLY = /^(?:teaching|fce\/.+|programs\/.+|syllabi\/.+|campus\/.+)$/u;
 const SEGMENT = /^[A-Za-z0-9_-]+$/u;
 
 /** The file a document name maps to in a Courseweave public/data directory, or null. */
@@ -70,6 +70,9 @@ export function catalogFile(name: string): string | null {
   if (parts.length === 3 && head === "fce" && a === "courses") return `fce/courses/${b}.json`;
   if (parts.length === 2 && ["programs", "syllabi", "finals"].includes(head))
     return `${head}/${a}.json`;
+  // The indoor campus documents (scripts/build_campus_indoor.py): data/campus, linked or copied in as campus/.
+  if (parts.length === 2 && head === "campus" && a === "indoor") return "campus/indoor.json";
+  if (parts.length === 3 && head === "campus" && a === "floor") return `campus/floor/${b}.json`;
   return null;
 }
 

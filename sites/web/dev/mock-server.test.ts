@@ -29,6 +29,9 @@ describe("mock API", () => {
     expect(catalogFile("programs/19488")).toBe("programs/19488.json");
     expect(catalogFile("teaching")).toBe("teaching.json");
     expect(catalogFile("finals/S27")).toBe("finals/S27.json");
+    expect(catalogFile("campus/indoor")).toBe("campus/indoor.json");
+    expect(catalogFile("campus/floor/GHC-4")).toBe("campus/floor/GHC-4.json");
+    expect(catalogFile("campus/floor")).toBeNull();
     expect(catalogFile("../secrets")).toBeNull();
     expect(catalogFile("term/S27/extra")).toBeNull();
   });

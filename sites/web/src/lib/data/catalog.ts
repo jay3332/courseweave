@@ -53,6 +53,16 @@ async function orIfMissing<T, F>(promise: Promise<T>, fallback: F): Promise<T | 
   }
 }
 
+/** `promise`, or null when the document is for signed-in CMU users and this visitor isn't one. */
+async function orIfRefused<T>(promise: Promise<T>): Promise<T | null> {
+  try {
+    return await promise;
+  } catch (error) {
+    if (error instanceof SignInRequiredError) return null;
+    throw error;
+  }
+}
+
 /**
  * Says before a member-only document is requested whether the request would be refused: "signin" when nobody is
  * signed in, "forbidden" for an account that isn't a CMU one, null to go ahead.
@@ -304,5 +314,22 @@ export class Catalog {
   /** The registrar's final exam schedule for a semester; null until the registrar publishes one. */
   finals(termId: string): Promise<RegistrarFinal[] | null> {
     return orIfMissing(this.document<RegistrarFinal[]>(docs.finals(termId)), null);
+  }
+
+  /**
+   * Rooms and the walking graph through buildings (member data). Null for anyone who may not have it (signed out,
+   * or not a CMU account) and for a catalog built without it: walks are then worked out along outdoor paths.
+   */
+  campusIndoor(): Promise<DocumentTypes["campusIndoor"] | null> {
+    return orIfRefused(
+      orIfMissing(this.document<DocumentTypes["campusIndoor"]>(docs.campusIndoor), null),
+    );
+  }
+
+  /** One floor's plan (member data), or null as for campusIndoor. */
+  campusFloor(floor: string): Promise<DocumentTypes["campusFloor"] | null> {
+    return orIfRefused(
+      orIfMissing(this.document<DocumentTypes["campusFloor"]>(docs.campusFloor(floor)), null),
+    );
   }
 }

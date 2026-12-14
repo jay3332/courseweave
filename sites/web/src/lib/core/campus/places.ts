@@ -2,6 +2,7 @@
 // remote, off campus, not announced yet, or a building the data doesn't have. Also the links into CMU Maps
 // (https://cmumaps.com), which shows the room itself and the way through the buildings to it.
 import { findBuilding, type Building, type Campus } from "./campus.ts";
+import { findRoom, type Room } from "./indoor.ts";
 
 export type Place =
   | {
@@ -12,6 +13,8 @@ export type Place =
       floor: string | null;
       /** As schedules write it: "GHC 4401". */
       label: string;
+      /** The room itself in CMU Maps' data, when the campus has it (signed in) and it knows the room. */
+      spot?: Room;
     }
   | { kind: "remote"; label: string }
   | { kind: "off-campus"; label: string }
@@ -87,12 +90,15 @@ export function resolvePlace(
   const found = findBuilding(campus, code);
   const label = where === "" ? code : `${code} ${where}`;
   if (found === undefined) return { kind: "unknown", label };
+  const spot = campus.indoor === undefined ? null : findRoom(campus.indoor, found.code, where);
   return {
     kind: "building",
     building: found,
     room: where === "" ? null : where,
-    floor: roomFloor(found, where),
+    // CMU Maps knows which floor a room is on; without it, the room's number says.
+    floor: spot?.level ?? roomFloor(found, where),
     label,
+    ...(spot === null ? {} : { spot }),
   };
 }
 
@@ -114,21 +120,18 @@ export function examPlace(campus: Campus, location: string | null, mode?: string
   // The registrar sometimes writes a building's name instead of its code.
   const named = campus.buildings.filter((b) => b.name.toLowerCase().startsWith(name.toLowerCase()));
   const [only] = named;
-  if (name.length < 3 || named.length !== 1 || only === undefined)
+  if (name.length < 3 || named.length !== 1 || only === undefined) {
     return { kind: "unknown", label: text };
-  return {
-    kind: "building",
-    building: only,
-    room: room === "" ? null : room,
-    floor: roomFloor(only, room),
-    label: first.trim(),
-  };
+  }
+  const again = resolvePlace(campus, only.code, room === "" ? null : room);
+  return again.kind === "building" ? { ...again, label: first.trim() } : again;
 }
 
 /** What CMU Maps calls a place in its addresses: "GHC-4401", or "GHC" when the room isn't a plain room number. */
 function waypoint(place: BuildingPlace): string | null {
   if (!place.building.onMaps) return null;
   const { code, floors } = place.building;
+  if (place.spot !== undefined) return `${code}-${place.spot.name}`;
   const numbered = place.room !== null && place.floor !== null && /^[A-Z0-9]+$/iu.test(place.room);
   return numbered && floors.length > 0 ? `${code}-${place.room?.toUpperCase()}` : code;
 }

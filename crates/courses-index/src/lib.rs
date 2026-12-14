@@ -5,6 +5,7 @@
 //! The modules port Courseweave's data scripts; each says which. [`js`] reproduces the JavaScript behavior they rely
 //! on, so the documents match the files those scripts write.
 
+pub mod campus;
 pub mod catalog;
 pub mod config;
 pub mod fce;

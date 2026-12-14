@@ -22,6 +22,8 @@ export interface LegText {
   note: string;
   /** ok: plain. tight, late: a warning. quiet: not a walk made straight from one class to the next. */
   tone: MapRoute["tone"];
+  /** For a route through buildings, the way it goes: "Indoors all the way, through NSH". */
+  route: string | null;
 }
 
 function codes(stops: readonly Stop[]): string {
@@ -40,7 +42,7 @@ function timeBetween(leg: Leg): string {
 export function legText(leg: Leg): LegText {
   const tone = leg.level === "ok" ? (leg.direct ? "ok" : "quiet") : leg.level;
   if (leg.kind === "same-room") {
-    return { main: "Same room", note: timeBetween(leg), tone };
+    return { main: "Same room", note: timeBetween(leg), tone, route: null };
   }
   const rough = leg.walk?.rough === true;
   const main =
@@ -58,7 +60,24 @@ export function legText(leg: Leg): LegText {
   if (rough && leg.to.place.kind === "building" && leg.from.place.kind === "building") {
     note += ". A rough guess: one of them is off the main campus";
   }
-  return { main, note, tone };
+  return { main, note, tone, route: routeText(leg) };
+}
+
+/** Which buildings a route through buildings passes, and whether it ever goes outdoors. */
+function routeText(leg: Leg): string | null {
+  const { walk } = leg;
+  if (walk === null || walk.levels === undefined || leg.kind !== "walk") return null;
+  const via = walk.via ?? [];
+  const through = via.length === 0 ? "" : `through ${listOf(via)}`;
+  if (walk.indoors === true)
+    return through === "" ? "Indoors all the way" : `Indoors all the way, ${through}`;
+  return through === "" ? null : `${through.slice(0, 1).toUpperCase()}${through.slice(1)}`;
+}
+
+function listOf(items: readonly string[]): string {
+  return items.length < 3
+    ? items.join(" and ")
+    : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
 /** A numbered marker for each stop that is in a building; the numbers follow the day's order, gaps and all. */
@@ -72,6 +91,15 @@ export function mapPins(stops: readonly Stop[]): MapPin[] {
       label: String(index + 1),
       color: stop.color,
       title: `${index + 1}. ${stop.code} ${stop.part}, ${stop.place.label}, ${formatTime(stop.start)}`,
+      ...(stop.place.spot === undefined
+        ? {}
+        : {
+            room: {
+              at: stop.place.spot.at,
+              floor: stop.place.spot.floor,
+              name: stop.place.spot.name,
+            },
+          }),
     });
   });
   return pins;
@@ -87,6 +115,7 @@ export function mapRoutes(legs: readonly Leg[]): MapRoute[] {
       points: leg.walk.points,
       tone: legText(leg).tone,
       title: `${leg.from.place.label} to ${leg.to.place.label}, about ${formatMinutes(leg.minutes)}`,
+      ...(leg.walk.levels === undefined ? {} : { levels: leg.walk.levels }),
     });
   }
   return routes;
@@ -132,4 +161,49 @@ export function daySummary(plan: DayPlan, noun = "class"): string {
   const count = `${plan.stops.length} ${plan.stops.length === 1 ? noun : `${noun}${noun.endsWith("s") ? "es" : "s"}`}`;
   if (plan.walking === 0) return count;
   return `${count}, about ${formatMinutes(plan.walking)} of walking between them`;
+}
+
+/**
+ * The floor each building's plan should show, as building code to level, from what is on the map. In order of say:
+ * the floors the student picked; where the selected walk starts, ends and passes through; the selected stop's
+ * room; then every stop's room, first come first.
+ */
+export function shownFloors(
+  stops: readonly Stop[],
+  legs: readonly Leg[],
+  selected: string | null,
+  picked: Readonly<Record<string, string>>,
+): Map<string, string> {
+  const shown = new Map<string, string>(Object.entries(picked));
+  const show = (floor: string | undefined): void => {
+    if (floor === undefined) return;
+    const dash = floor.indexOf("-");
+    const building = floor.slice(0, dash);
+    if (dash > 0 && !shown.has(building)) shown.set(building, floor.slice(dash + 1));
+  };
+  // A stop's floor: its room's in CMU Maps' data, else the one its room number names, if the building has it.
+  const spot = (stop: Stop): string | undefined => {
+    if (stop.place.kind !== "building") return undefined;
+    const { building, floor } = stop.place;
+    if (stop.place.spot !== undefined) return stop.place.spot.floor;
+    return floor !== null && building.floors.includes(floor)
+      ? `${building.code}-${floor}`
+      : undefined;
+  };
+
+  const leg = legs.find((l) => legId(l) === selected);
+  if (leg !== undefined) {
+    show(spot(leg.from));
+    show(spot(leg.to));
+    // A building the walk only passes through shows the floor most of the way through it is on.
+    const counts = new Map<string, number>();
+    for (const level of leg.walk?.levels ?? []) {
+      if (level !== null) counts.set(level, (counts.get(level) ?? 0) + 1);
+    }
+    for (const [floor] of [...counts].toSorted((a, b) => b[1] - a[1])) show(floor);
+  }
+  const stop = stops.find((s) => s.key === selected);
+  if (stop !== undefined) show(spot(stop));
+  for (const each of stops) show(spot(each));
+  return shown;
 }

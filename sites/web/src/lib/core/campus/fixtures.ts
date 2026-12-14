@@ -1,6 +1,7 @@
 // A small made-up campus for tests: three buildings in a row joined by one path, one building off to the north
 // that only steps or a long way round reach, and one far beyond the paths. Only tests import this module.
-import { indexCampus, type Campus, type CampusData } from "./campus.ts";
+import { indexCampus, withIndoor, type Campus, type CampusData } from "./campus.ts";
+import { indexIndoor, type IndoorData } from "./indoor.ts";
 
 /** A square outline `size` across, centered on a point; all in millionths of a degree north and east. */
 function square(north: number, east: number, size = 400): number[] {
@@ -73,3 +74,44 @@ export const DATA: CampusData = {
 };
 
 export const CAMPUS: Campus = indexCampus(DATA);
+
+/** A graph point: north and east as in DATA (millionths), its floor (0 outdoors) and its room (0 for none). */
+function at(north: number, east: number, floor: number, room = 0): number[] {
+  return [north * 10, east * 10, floor, room];
+}
+
+/**
+ * The inside of the made-up campus. Alpha Hall has two floors joined by stairs (points 2 and 3) and a door in its
+ * south wall (point 6 to the path's point 7); Beta Hall has one room on its third floor behind a door (9); Gamma
+ * Center has no floors here, only the outdoor point at its wall (11).
+ */
+export const INDOOR_DATA: IndoorData = {
+  asOf: "2026-01-02",
+  origin: [40, -80],
+  floors: ["A-1", "A-2", "B-3"],
+  rooms: [
+    [1, "101", 12_500, 9500],
+    [2, "201", 12_500, 10_500],
+    [2, "210", 12_500, 9500],
+    [3, "301", 12_500, 40_000],
+  ],
+  aliases: { "3": ["Great Hall"], "4": ["McConomy Auditorium"] },
+  nodes: [
+    at(1250, 950, 1, 1), // 0: room 101
+    at(1250, 1050, 1), // 1: the corridor outside it
+    at(1150, 1050, 1), // 2: the foot of the stairs
+    at(1150, 1050, 2), // 3: the head of the stairs
+    at(1250, 1050, 2, 2), // 4: room 201
+    at(1250, 950, 2, 3), // 5: room 210
+    at(1010, 1000, 1), // 6: inside Alpha's door
+    at(990, 1000, 0), // 7: outside it
+    at(990, 4000, 0), // 8: outside Beta's door
+    at(1010, 4000, 3), // 9: inside Beta's door
+    at(1250, 4000, 3, 4), // 10: room 301
+    at(990, 9000, 0), // 11: at Gamma's wall
+  ].flat(),
+  edges: [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 1, 6, 6, 7, 7, 8, 8, 9, 9, 10, 8, 11],
+};
+
+/** The made-up campus as a signed-in student gets it. */
+export const INDOOR_CAMPUS: Campus = withIndoor(CAMPUS, indexIndoor(INDOOR_DATA, CAMPUS));

@@ -81,6 +81,8 @@ async function catalogDir(): Promise<string> {
       "15122": [["F26", "1", "LOVELACE, ADA", 400, 300, 10.5, 4.2, 4.1, [4, 4, 4, 4, 4, 4, 4]]],
     },
     "programs/index.json": { programs: [] },
+    "campus/indoor.json": { asOf: "2026-01-02", floors: ["GHC-4"] },
+    "campus/floor/GHC-4.json": { floor: "GHC-4", rooms: [] },
   };
   for (const [path, value] of Object.entries(files)) {
     await mkdir(join(dir, path, ".."), { recursive: true });
@@ -161,6 +163,25 @@ describe("catalog documents", () => {
     answer = null;
     catalog.invalidate();
     expect((await catalog.fceSummary())?.courses.get("15122")?.hours).toBe(10.5);
+  });
+
+  it("gives the indoor campus to members and null to everyone else", async () => {
+    const { server, catalog } = await setup(false);
+    expect(await catalog.campusIndoor()).toBeNull();
+    expect(await catalog.campusFloor("GHC-4")).toBeNull();
+    // With a gate, signed out, they aren't even requested.
+    catalog.invalidate();
+    catalog.setMemberGate(() => Promise.resolve(server.signedIn ? null : "signin"));
+    const before = server.log.length;
+    expect(await catalog.campusIndoor()).toBeNull();
+    expect(server.log.slice(before).some((l) => l.includes("campus/"))).toBe(false);
+
+    server.signedIn = true;
+    catalog.invalidate();
+    expect((await catalog.campusIndoor())?.floors).toEqual(["GHC-4"]);
+    expect((await catalog.campusFloor("GHC-4"))?.floor).toBe("GHC-4");
+    // A floor the catalog has no plan for.
+    expect(await catalog.campusFloor("GHC-9")).toBeNull();
   });
 
   it("decodes FCE rows and treats missing chunks as empty", async () => {

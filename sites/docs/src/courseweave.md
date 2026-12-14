@@ -83,6 +83,8 @@ document doesn't exist publicly.
 | `programs/index`, `programs/<auditId>` | `ProgramsIndex`, `ProgramVersion` (`plan-types.ts`, `degree-types.ts`), from `build-programs.ts` | no | full |
 | `syllabi/<NN>` | syllabus index from `build-syllabi.ts` | no | full |
 | `finals/<id>` | final exam schedule, new (below) | without instructors | full |
+| `campus/indoor` | CMU Maps' walking graph through buildings and its named rooms, new ([format](features/campus.md)); filed from `data/campus/indoor.json` | no | full |
+| `campus/floor/<floor>` | one floor's plan, such as `campus/floor/GHC-4`, new ([format](features/campus.md)); filed from `data/campus/floor/<floor>.json` | no | full |
 
 `<NN>` is a course-number prefix, such as `15`. `finals/<id>` is a list of
 `{ courseId, section, title, date, start, end, mode, location, instructors }` parsed from the registrar's PDF, with
@@ -97,6 +99,7 @@ document doesn't exist publicly.
 | `data/terms.json` | Term ids, names, dates, minis, breaks and each term's sources, as Courseweave's `data/terms.json` | Committed |
 | `data/fces.csv` | SmartEvals export | Committed (existing) |
 | `data/finals/<id>.pdf` | Registrar final exam schedules | Committed; public documents |
+| `data/campus/` | CMU Maps' indoor graph and floor plans as ready-made documents; gitignored, for signed-in CMU users only | `scripts/build_campus_indoor.py` (new) |
 | `exported/<andrew>/courses_history/`, `exported/<andrew>/programs/` | Stellic course info, sections and degree programs | `courses-scraper --mode courses / programs` (existing) |
 | `exported/syllabi/<term>/<dept>/` | Syllabus registry files | `courses-scraper --mode syllabi` (existing) |
 | `exported/soc/<id>/` | SOC search pages, course details, reservations, `meta.json`, as Courseweave's `data/raw/soc/<id>/` | `courses-scraper --mode soc` (new) |

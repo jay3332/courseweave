@@ -24,7 +24,7 @@ enum Command {
         #[arg(long, env = "EXPORTED_ROOT", default_value = "exported")]
         exported: PathBuf,
 
-        /// The repository's data directory: terms.json, fces.csv and finals/.
+        /// The repository's data directory: terms.json, fces.csv, finals/ and, when it was built, campus/.
         #[arg(long, default_value = "data")]
         data: PathBuf,
 
@@ -46,7 +46,8 @@ enum Command {
         dump: Option<PathBuf>,
 
         /// Copy the documents whose inputs are absent (the syllabus index without exported/syllabi, the degree
-        /// programs without their Stellic exports) from this earlier catalog.
+        /// programs without their Stellic exports, the indoor campus documents without data/campus) from this
+        /// earlier catalog.
         #[arg(long)]
         carry_from: Option<PathBuf>,
     },
@@ -93,11 +94,12 @@ fn main() -> Result<()> {
                 println!("finals/{id}: {exams} exams");
             }
             println!(
-                "catalog: {} courses; syllabi: {} entries; {} FCE and {} program documents",
+                "catalog: {} courses; syllabi: {} entries; {} FCE, {} program and {} campus documents",
                 summary.catalog_courses,
                 summary.syllabi,
                 summary.fce_documents,
-                summary.program_documents
+                summary.program_documents,
+                summary.campus_documents
             );
             println!(
                 "{}: {} documents, {:.1} MB of JSON, {:.1} MB file, version {}, in {:.1?}",

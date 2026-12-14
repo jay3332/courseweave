@@ -1,8 +1,10 @@
 // Walks between the classes (or exams) of one day: which ones a student makes straight from one room to the next,
-// how long each takes, and which are a rush. Estimates, not promises: see WALK_SPEED and the other constants, and
-// walk.ts for what a route can and can't know. The constants were checked against CMU Maps' own room-to-room routes
-// (which follow the corridors) for a sample of classrooms: at the same pace the two agree to within about a minute.
-// Times are minutes after midnight.
+// how long each takes, and which are a rush. Times are for a steady walk (WALK_SPEED) along the route walk.ts finds:
+// for a signed-in student, CMU Maps' own route from room to room through the buildings; otherwise an estimate along
+// outdoor paths with allowances for the stairs and corridors, whose constants were checked against CMU Maps' routes
+// for a sample of classrooms (at the same pace the two agree to within about a minute). Neither counts packing up
+// or waiting for an elevator, which is why a walk that leaves little to spare is called a rush. Times of day are
+// minutes after midnight.
 import { sectionLabel } from "../blocks.ts";
 import type { ResolvedEntry } from "../state/schedule-view.ts";
 import { isScheduled } from "../time.ts";
@@ -16,7 +18,7 @@ import {
   type BuildingPlace,
   type Place,
 } from "./places.ts";
-import { walkBetween, type Walk } from "./walk.ts";
+import { walkBetween, walkIndoors, type Walk } from "./walk.ts";
 
 /** Meters a second: about 3 miles an hour, a steady walk with a bag. */
 export const WALK_SPEED = 1.3;
@@ -63,7 +65,7 @@ export interface Leg {
   to: Stop;
   /** walk: between buildings. inside: between rooms of one building. same-room: no move at all. */
   kind: "walk" | "inside" | "same-room";
-  /** The route, for a walk between buildings. */
+  /** The route: for a walk between buildings, and inside one when the campus has its floors. */
   walk: Walk | null;
   /** The time it takes at a steady walk, room to room. */
   seconds: number;
@@ -108,16 +110,32 @@ function runsIn(section: Section, mini: number | null): boolean {
   return mini === null || section.mini === null || section.mini === mini;
 }
 
-/** The time to allow between two places in buildings, and the route when they're in different ones. */
+/**
+ * How long it takes between two places in buildings, and the route. With the campus's indoor data (signed in) that
+ * is the walk from room to room along the corridors and stairs; without it, the outdoor walk between the two
+ * buildings with allowances for the stairs and corridors at each end.
+ */
 export function travel(
   campus: Campus,
   from: BuildingPlace,
   to: BuildingPlace,
 ): Pick<Leg, "kind" | "walk" | "seconds"> {
-  if (from.building.code === to.building.code) {
-    const sameRoom =
-      from.room !== null && to.room !== null && from.room.toUpperCase() === to.room.toUpperCase();
-    if (sameRoom) return { kind: "same-room", walk: null, seconds: 0 };
+  const sameBuilding = from.building.code === to.building.code;
+  const sameRoom =
+    sameBuilding &&
+    from.room !== null &&
+    to.room !== null &&
+    from.room.toUpperCase() === to.room.toUpperCase();
+  if (sameRoom) return { kind: "same-room", walk: null, seconds: 0 };
+  const inside = walkIndoors(campus, from, to);
+  if (inside !== null) {
+    return {
+      kind: sameBuilding ? "inside" : "walk",
+      walk: inside,
+      seconds: inside.meters / WALK_SPEED,
+    };
+  }
+  if (sameBuilding) {
     const floors = Math.min(floorsApart(from, to), MAX_FLOORS);
     return { kind: "inside", walk: null, seconds: CORRIDOR_SECONDS + floors * FLOOR_SECONDS };
   }

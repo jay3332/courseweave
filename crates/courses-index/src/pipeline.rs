@@ -15,6 +15,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use tracing::{info, warn};
 
+use crate::campus;
 use crate::catalog::{self, Catalog};
 use crate::config::{self, TermConfig};
 use crate::finals;
@@ -41,8 +42,9 @@ pub struct Options {
     /// The build time, in seconds since 1970 (`SOURCE_DATE_EPOCH`). Without it, the newest input timestamp.
     pub source_date_epoch: Option<i64>,
     /// An earlier catalog to copy documents from when their inputs are absent: the syllabus index (it needs the
-    /// files' sizes and contents) and the degree programs (parsing their exports takes about a gigabyte). For a
-    /// machine that rebuilds from the Schedule of Classes alone, such as the instance's server.
+    /// files' sizes and contents), the degree programs (parsing their exports takes about a gigabyte) and the indoor
+    /// campus documents (built elsewhere from CMU Maps' data). For a machine that rebuilds from the Schedule of
+    /// Classes alone, such as the instance's server.
     pub carry_from: Option<PathBuf>,
 }
 
@@ -123,6 +125,8 @@ pub struct Summary {
     pub finals: Vec<(String, usize)>,
     pub fce_documents: usize,
     pub program_documents: usize,
+    /// The indoor campus documents (`campus/...`), read from `<data>/campus` or carried over.
+    pub campus_documents: usize,
 }
 
 fn select(configs: Vec<TermConfig>, only: &[String]) -> Result<Vec<TermConfig>> {
@@ -349,6 +353,24 @@ pub fn build(opts: &Options) -> Result<Summary> {
         }
     }
 
+    // The indoor campus documents: member-only, built ahead of time (scripts/build_campus_indoor.py).
+    let campus_documents = match campus::documents(&inputs.data)? {
+        Some(list) => {
+            let count = list.len();
+            for (name, json) in list {
+                docs.raw(name, None, Some(json));
+            }
+            count
+        }
+        None => match &opts.carry_from {
+            Some(from) => carry(from, "campus/", &mut docs, |_| Ok(1))?,
+            None => 0,
+        },
+    };
+    if campus_documents == 0 {
+        warn!("no campus documents; walks between classes stay outdoor estimates");
+    }
+
     docs.sort()?;
     let version = {
         let mut h = Sha256::new();
@@ -398,6 +420,7 @@ pub fn build(opts: &Options) -> Result<Summary> {
         "finals": exams.iter().map(|(t, l)| (t.clone(), l.len())).collect::<BTreeMap<_, _>>(),
         "fce": fce_summary,
         "programs": programs_summary,
+        "campus": { "documents": campus_documents },
     });
     writer.set_meta("generated_at", &generated_at)?;
     writer.set_meta("version", &version)?;
@@ -423,6 +446,7 @@ pub fn build(opts: &Options) -> Result<Summary> {
         program_documents: programs_summary
             .as_ref()
             .map_or(carried_programs, |s| s.documents),
+        campus_documents,
     })
 }
 

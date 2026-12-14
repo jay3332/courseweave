@@ -35,6 +35,8 @@ sites/docs-migrating-wip/book/
 /data/catalog/
 /data/raw/
 /data/private/
+# CMU Maps' floor plans and indoor graph (scripts/build_campus_indoor.py): for signed-in CMU users only
+/data/campus/
 /data/programs-current/
 
 # Python import and test caches

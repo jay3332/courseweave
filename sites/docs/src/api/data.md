@@ -12,6 +12,7 @@ FCE and degree program documents are described in [their own page](catalog-fce-p
 | `data/terms.json` | The terms to build: ids, names, dates, minis, breaks and each term's sources | Committed, edited by hand |
 | `data/fces.csv` | SmartEvals FCE export | Committed |
 | `data/finals/<term>.pdf`, `data/finals/<term>-<part>.pdf` | The registrar's final exam schedules | Committed; public documents |
+| `data/campus/indoor.json`, `data/campus/floor/<floor>.json` | CMU Maps' walking graph through buildings and each floor's plan, ready to file | `scripts/build_campus_indoor.py`; gitignored |
 | `exported/<andrew id>/courses_history/<course>/info.json` | Stellic course info: requisite trees, grading, offering tags, profiles | `courses-scraper --mode courses` |
 | `exported/<andrew id>/courses_history/<course>/ly<n>_sm<s>.json` | Stellic sections, with instructors, rooms and recitations | `courses-scraper --mode courses` |
 | `exported/<andrew id>/programs/` | Stellic degree programs | `courses-scraper --mode programs` |
@@ -23,6 +24,10 @@ FCE and degree program documents are described in [their own page](catalog-fce-p
 
 `exported/` is gitignored and never committed: the Stellic data and syllabi are CMU-internal and were scraped with one
 student's session. Without it, nothing builds.
+
+`data/campus/` is gitignored too: the floor plans are CMU's own, which CMU Maps shows only to signed-in CMU users.
+It is optional. Without it the catalog has no `campus/` documents (or keeps an earlier catalog's, with
+`--carry-from`) and the website's walks between classes stay outdoor estimates.
 
 ### `data/terms.json`
 
@@ -52,11 +57,12 @@ cargo run --release -p courses-index -- build
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--exported <dir>` | `exported` (or `EXPORTED_ROOT`) | The scraper's output root |
-| `--data <dir>` | `data` | `terms.json`, `fces.csv` and `finals/` |
+| `--data <dir>` | `data` | `terms.json`, `fces.csv`, `finals/` and, when it was built, `campus/` |
 | `--output <file>` | `data/catalog/catalog.sqlite` | Written to a temporary file and moved into place when complete |
 | `--term <id>` | every term | Build only these terms (repeat or separate with commas). `terms`, `offerings` and `teaching` then cover only them |
 | `--stellic-user <andrew id>` | the only account | Whose Stellic export `lyear` refers to |
 | `--dump <dir>` | none | Also write every document as JSON: `<dir>/public/<name>.json`, and `<dir>/member/<name>.json` for what a signed-in user gets |
+| `--carry-from <file>` | none | An earlier catalog to copy documents from when their inputs are absent: the syllabus index, the degree programs and the campus documents. For a machine that rebuilds from the Schedule of Classes alone, such as an instance's server |
 
 A full build takes about four seconds and prints each term's course and section counts. The same inputs always give
 the same bytes: collections are sorted, gzip has no timestamps, and nothing reads the clock. Each term's `generatedAt`
@@ -85,6 +91,8 @@ document's is `SOURCE_DATE_EPOCH` when set, otherwise the newest input time.
 | `syllabi/<NN>` | Past syllabi: registry files (identical copies merged) and Canvas page links | no | full |
 | `finals/<id>` | Final exams ([decision 19](../decisions/0019-parse-the-registrars-final-exam-schedule.md)) | instructors emptied | full |
 | `fce/*`, `programs/*` | See [FCE and degree program documents](catalog-fce-programs.md) | no | full |
+| `campus/indoor` | CMU Maps' walking graph through buildings, with every point's floor and room, and the named rooms. Filed as `data/campus/indoor.json` has it ([format](../features/campus.md)) | no | full |
+| `campus/floor/<floor>` | One floor's plan, such as `campus/floor/GHC-4`: its rooms' names, kinds, label points and outlines. One for each `data/campus/floor/<floor>.json` ([format](../features/campus.md)) | no | full |
 
 ## Refresh procedure
 

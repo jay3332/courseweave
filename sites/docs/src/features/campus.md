@@ -11,6 +11,12 @@ Rooms are member data ([decision 20](../decisions/0020-redact-public-term-docume
 classes need a sign-in; the dialog says so and still shows the map. The registrar's exam rooms are public, so
 "Final exams" works signed out.
 
+Signed in, the campus also has the inside of the buildings: CMU Maps' rooms, its walking graph and its floor plans
+([decision 49](../decisions/0049-route-through-buildings-with-cmu-maps-data.md)). Walks then run from room to room
+through the buildings, as CMU Maps routes them, and the map draws the floors they cross. Signed out (or on a
+deployment whose catalog lacks that data) walks are the outdoor estimate described under
+[The estimate](#the-estimate).
+
 ## What the dialog shows
 
 - **Classes**, one day at a time (the days that have a class; a dot marks a day with a rushed walk). With a mini
@@ -24,6 +30,11 @@ classes need a sign-in; the dialog says so and still shows the map. The registra
 - A room links to its page on [CMU Maps](https://cmumaps.com) (`mapsUrl` in `core/campus/places.ts`): the room
   itself when it is a numbered room in a building CMU Maps has floors for (`cmumaps.com/GHC-4401`), else the
   building. Directions are `cmumaps.com/<to>?src=<from>&dst=<to>`. Buildings CMU Maps doesn't list get no link.
+- With the inside of the buildings: a marker sits in its room, the room is tinted on its floor's plan, and a
+  selected walk or class is zoomed to. Each building shows one floor: the one the student picked in the floor
+  switcher (click a building), else where the selected walk starts, ends or mostly passes, else the selected class's,
+  else its first class's (`shownFloors` in `commute-view.ts`). The parts of a walk on other floors are drawn
+  receded. A leg also says when it never goes outdoors and which buildings it passes through.
 
 ## Which moves count
 
@@ -44,9 +55,29 @@ classes need a sign-in; the dialog says so and still shows the map. The registra
   all, and **late** when even a hurry (the same ground in four fifths of the time) doesn't fit. Both are listed in
   the rail, once each with the days (and minis) they happen on.
 
+## Through the buildings
+
+With the campus's indoor data, `travel` is `walkIndoors` (`core/campus/walk.ts`): the shortest way on CMU Maps'
+graph from the points inside one room to the points inside the other, at 1.3 m/s, with nothing added.
+
+- The graph joins rooms and corridors on a floor, floors by stairs and elevators (each a connection to the next
+  floor, counted as 26 meters, which is 20 seconds; CMU Maps counts 25), buildings by their doors to the outdoor
+  paths and by the bridges and passages between them.
+- A room is found by its number, or by one of CMU Maps' names for it: the name, its start, its consonants (the
+  Schedule of Classes' `MCCNMY` is McConomy Auditorium, room 121) or its initials (`findRoom` in `indoor.ts`). The
+  floor comes from CMU Maps, not from the number.
+- A room CMU Maps doesn't have starts from every point of its floor (the entrance level when the floor isn't
+  known), with 52 meters added for the corridors.
+- A building CMU Maps has no floors for (Scaife, the Highmark Center) is reached by the outdoor points at its
+  walls, with the corridors and the stairs from its entrance level added as in the estimate below.
+- Where the graph doesn't join two places, the estimate below is used.
+
+Checked on 2026-12-14 against CMU Maps' own routes for 16 pairs of classrooms: every length within 6 meters, the
+difference being the meter a floor that the two count differently.
+
 ## The estimate
 
-`travel` adds up, for two rooms in different buildings:
+Without the indoor data `travel` adds up, for two rooms in different buildings:
 
 | Part | Time |
 | --- | --- |
@@ -66,14 +97,14 @@ stands in for the way inside. Steps count one and a half times their length. A b
 from every path (Pittsburgh Technology Center, Mill 19) gets the straight line times 1.3, and the list says it is a
 rough guess.
 
-What this can't know: doors (few are mapped), the routes through buildings and over the bridges between them,
-elevators, crowds and weather. The dialog says the times are estimates and points to CMU Maps, which has the floor
-plans and routes inside for signed-in users.
+What the estimate can't know: doors (few are mapped), the routes through buildings and over the bridges between
+them, elevators, crowds and weather. The dialog says the times are estimates and points to CMU Maps. Neither way
+counts packing up, a crowded stairwell or the wait for an elevator.
 
-The constants were checked on 2026-12-14 against CMU Maps' own room-to-room routes for 17 pairs of classrooms
-across campus (its routes follow the corridors; ours don't). At the same walking pace the two agreed to 41 seconds
-on average, with no lean either way, and to within a minute and a half for every pair. The corridor allowance is the
-one number that was set from that comparison.
+The estimate's constants were checked on 2026-12-14 against CMU Maps' own room-to-room routes for 17 pairs of
+classrooms across campus. At the same walking pace the two agreed to 41 seconds on average, with no lean either
+way, and to within a minute and a half for every pair. The corridor allowance is the one number that was set from
+that comparison.
 
 ## The campus data
 
@@ -104,3 +135,29 @@ Only the largest connected set of walkable ways is kept. `indexCampus` turns the
 
 The map shows "Map data (c) OpenStreetMap contributors" and credits CMU Maps; OpenStreetMap's data is under the
 Open Database License, which asks for that credit and that the derived file stay open, as it is in this repository.
+
+## The indoor data
+
+The rooms, the graph through the buildings and the floor plans are CMU Maps' dataset, which ScottyLabs keeps in its
+`cmu-maps-data-processing` repository (`datasets/old/floorplans`: 74 buildings, 130 floors, 9,779 rooms; the
+drawings behind it are CMU's, from its facilities system). CMU Maps shows them to signed-in CMU users, and so does
+this site: they are member documents, and the files they are built from are never committed
+(`/data/campus/` is in `.gitignore`).
+
+```sh
+python3 scripts/build_campus_indoor.py --maps-data ../cmu-maps-data-processing/datasets/old/floorplans
+```
+
+writes `data/campus/indoor.json` and `data/campus/floor/<floor>.json`, which `courses-index build` files as
+`campus/indoor` and `campus/floor/<floor>` ([catalog data](../api/data.md)). A machine without the files keeps the
+documents it has (`--carry-from`). For the personal instance, copy `data/campus` to the server's
+`inputs/data/campus` and rebuild; `deploy/sync-inputs.sh` includes it when it copies everything.
+
+| Document | Holds |
+| --- | --- |
+| `campus/indoor` (about 450 kB compressed) | `floors` (codes such as `GHC-4`, each building's from the lowest up); `rooms` (floor, name, label point) and `aliases` for the ones with other names; `nodes` (north, east, floor, room for each graph point; floor 0 is outdoors); `edges` (pairs of points) |
+| `campus/floor/<floor>` (a few kB each) | `types` (CMU Maps' room types) and `rooms`: name, type, label point and outlines |
+
+Coordinates are whole ten-millionths of a degree from the same origin as `campus.json`. The website loads
+`campus/indoor` with the campus when a signed-in student's schedule has rooms (`loadWalkingCampus` in
+`features/campus/campus-data.ts`) and a floor's plan when the map shows that floor.

@@ -44,6 +44,7 @@ CMU Courses has two different APIs. The browser uses `courses-web-api`, a Rust/A
 | `sites/web/src/lib/state/` | Server-backed stores for schedules, plans, the record, saved courses and preferences; drafts |
 | `sites/web/dev/` | The in-memory mock API for development and tests; the API type generator |
 | `scripts/build_campus.py` | The campus map data (`core/campus/campus.json`) from CMU Maps, CMU's building layer and OpenStreetMap ([campus map](features/campus.md#the-campus-data)) |
+| `scripts/build_campus_indoor.py` | The indoor campus documents (`data/campus/`, uncommitted) from CMU Maps' dataset ([campus map](features/campus.md#the-indoor-data)) |
 | `scripts/scrape_programs.py` | Public CMU catalog requirement pages (not used by the catalog build yet) |
 | `scripts/publish_catalog.py` | Encrypted catalog publishing; never uploads personal data |
 

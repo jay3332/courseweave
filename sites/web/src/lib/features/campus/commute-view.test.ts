@@ -4,6 +4,7 @@ import { expect } from "../../testing.ts";
 import data from "../../core/campus/campus.json" with { type: "json" };
 import { indexCampus } from "../../core/campus/campus.ts";
 import { planDay, planLegs, type Stop, type WalkIssue } from "../../core/campus/commute.ts";
+import { INDOOR_CAMPUS } from "../../core/campus/fixtures.ts";
 import { resolvePlace } from "../../core/campus/places.ts";
 import {
   daySummary,
@@ -13,6 +14,7 @@ import {
   longestDirect,
   mapPins,
   mapRoutes,
+  shownFloors,
 } from "./commute-view.ts";
 
 const campus = indexCampus(data);
@@ -145,6 +147,75 @@ describe("issueText", () => {
     expect(text.note).toMatch(/^Mon, Wed: about \d+ min walk in a 10 min gap$/u);
     expect(issueText({ ...issue, minis: [1] }, (n) => `Mini ${n}`).note).toMatch(
       /^Mon, Wed \(Mini 1\): /u,
+    );
+  });
+});
+
+describe("with the inside of the buildings", () => {
+  const inside = (code: string, where: string, start: number): Stop => {
+    const [building = "", room = ""] = where.split(" ");
+    return { ...stop(code, "GHC 4401", start), place: resolvePlace(INDOOR_CAMPUS, building, room) };
+  };
+  const stops = [
+    inside("15-122", "A 201", at(9)),
+    inside("21-241", "B 301", at(10)),
+    inside("76-101", "C 110", at(11)),
+    inside("33-141", "A 101", at(15)),
+    inside("33-142", "A 210", at(16)),
+  ];
+  const plan = planDay(INDOOR_CAMPUS, 0, stops);
+
+  it("puts a marker in its room and a route on its floors", () => {
+    const [first, , third] = mapPins(plan.stops);
+    expect([first?.room?.floor, first?.room?.name]).toEqual(["A-2", "201"]);
+    // Gamma Center has no floors in the data: its marker stays on the building.
+    expect(third?.room).toBeUndefined();
+    const routes = mapRoutes(plan.legs);
+    expect(routes[0]?.levels).toEqual([
+      "A-2",
+      "A-2",
+      "A-1",
+      "A-1",
+      "A-1",
+      null,
+      null,
+      "B-3",
+      "B-3",
+    ]);
+    // A move between two rooms of one building is a route too.
+    expect(routes.map((r) => r.id)).toContain("33-141>33-142");
+  });
+
+  it("says when a walk never goes outdoors", () => {
+    const within = plan.legs.find((leg) => leg.to.code === "33-142");
+    const across = plan.legs.find((leg) => leg.to.code === "21-241");
+    if (within === undefined || across === undefined) throw new Error("legs");
+    expect(legText(within).route).toBeNull();
+    expect(legText(across).route).toBeNull();
+    const indoors = { ...across, walk: { ...across.walk!, indoors: true, via: ["NSH"] } };
+    expect(legText(indoors).route).toBe("Indoors all the way, through NSH");
+    const passing = { ...across, walk: { ...across.walk!, via: ["NSH", "WEH"] } };
+    expect(legText(passing).route).toBe("Through NSH and WEH");
+  });
+
+  it("chooses the floor each building shows", () => {
+    // Nothing selected: each building shows its first stop's floor.
+    expect([...shownFloors(plan.stops, plan.legs, null, {})]).toEqual([
+      ["A", "2"],
+      ["B", "3"],
+    ]);
+    // A selected walk between two rooms of Alpha Hall shows where it starts; a picked floor outranks everything.
+    expect(shownFloors(plan.stops, plan.legs, "33-141>33-142", {}).get("A")).toBe("1");
+    expect(shownFloors(plan.stops, plan.legs, "33-141", {}).get("A")).toBe("1");
+    // A room the data lacks still shows the floor its number names, when the building has that floor.
+    const missing = [inside("15-150", "A 299", at(9)), inside("15-151", "A 999", at(10))];
+    expect([...shownFloors(missing, [], null, {})]).toEqual([["A", "2"]]);
+    expect(shownFloors(plan.stops, plan.legs, "33-141", { A: "2", D: "1" })).toEqual(
+      new Map([
+        ["A", "2"],
+        ["D", "1"],
+        ["B", "3"],
+      ]),
     );
   });
 });

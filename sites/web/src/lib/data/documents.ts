@@ -1,6 +1,7 @@
 // The catalog documents `GET /api/catalog/<name>` serves (decision 16; docs/src/courseweave.md, "Catalog documents"),
 // in Courseweave's formats. "Member" documents need a signed-in CMU user; public versions of `term/<id>` and
 // `finals/<id>` leave out instructors and rooms.
+import type { FloorData, IndoorData } from "../core/campus/indoor.ts";
 import type { CatalogDetails, CatalogIndex } from "../core/catalog-types.ts";
 import type { ProgramVersion } from "../core/degree-types.ts";
 import type { FceCoursesFile, FceInstructorsFile, FceSummaryFile } from "../core/fce.ts";
@@ -89,11 +90,15 @@ export const docs = {
   program: (auditId: number) => `programs/${auditId}`,
   syllabi: (prefix: string) => `syllabi/${prefix}`,
   finals: (termId: string) => `finals/${termId}`,
+  /** Rooms and the walking graph through buildings (docs/src/features/campus.md). */
+  campusIndoor: "campus/indoor",
+  /** One floor's plan, by its code ("GHC-4"). */
+  campusFloor: (floor: string) => `campus/floor/${floor}`,
 } as const;
 
 /** Documents that only signed-in members can load (signed out they answer 401). */
 export function isMemberOnly(name: string): boolean {
-  return /^(?:teaching|fce\/.*|instructors\/.*|programs\/.*|syllabi\/.*)$/u.test(name);
+  return /^(?:teaching|fce\/.*|instructors\/.*|programs\/.*|syllabi\/.*|campus\/.*)$/u.test(name);
 }
 
 /** What each document parses to. */
@@ -114,4 +119,6 @@ export interface DocumentTypes {
   program: ProgramVersion;
   syllabi: SyllabiChunk;
   finals: RegistrarFinal[];
+  campusIndoor: IndoorData;
+  campusFloor: FloorData;
 }

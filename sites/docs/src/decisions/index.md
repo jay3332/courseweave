@@ -50,3 +50,4 @@
 | 46 | [Check gen eds that Stellic splits by entry year at the plan's entry year](0046-check-year-split-gen-eds-at-the-plans-entry-year.md) | accepted |
 | 47 | [Serve every page with its own head tags, status and plain copy](0047-serve-every-page-with-its-own-head-tags-and-status.md) | accepted |
 | 48 | [Estimate walks between classes from CMU Maps' buildings and OpenStreetMap's paths](0048-estimate-walks-from-cmu-maps-buildings-and-openstreetmap-paths.md) | accepted |
+| 49 | [Route through buildings with CMU Maps' data, for signed-in users](0049-route-through-buildings-with-cmu-maps-data.md) | accepted |

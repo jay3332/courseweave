@@ -6,13 +6,13 @@
 <script lang="ts">
   import { Check, Map as MapIcon, TriangleAlert } from "@lucide/svelte";
   import Button from "$lib/components/ui/Button.svelte";
-  import { loadCampus } from "$lib/core/campus/campus";
   import { commuteSessions, formatMinutes, planWeek, walkIssues, type WalkIssue } from "$lib/core/campus/commute";
   import type { Term } from "$lib/core/data";
   import type { ScheduleView } from "$lib/core/state/schedule-view";
   import { isScheduled } from "$lib/core/time";
   import type { Day } from "$lib/core/types";
   import { resource } from "$lib/data";
+  import { loadWalkingCampus } from "./campus-data";
   import { dayList, issueText, longestDirect } from "./commute-view";
 
   let {
@@ -29,8 +29,9 @@
   const hasRooms = $derived(
     view.placed.some((e) => e.parts.some((p) => p.meetings.some((m) => isScheduled(m) && m.building !== null))),
   );
-  // The campus data is its own download: fetched only for a schedule that has a room to place.
-  const campus = resource(() => (hasRooms ? loadCampus() : null));
+  // The campus data is its own download (and, signed in, the inside of the buildings another): fetched only for a
+  // schedule that has a room to place.
+  const campus = resource(() => (hasRooms ? loadWalkingCampus() : null));
   const issues = $derived(campus.value === undefined ? [] : walkIssues(campus.value, view.placed, term.meta.minis));
   const longest = $derived.by(() => {
     const map = campus.value;

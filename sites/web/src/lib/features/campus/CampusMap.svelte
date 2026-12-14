@@ -6,12 +6,18 @@
   The streets, paths and buildings are in one group that is moved and scaled as a whole, so a drag changes a
   transform and nothing else. Labels and markers keep their size on screen: they sit in layers that are only moved,
   at positions worked out again when the scale changes.
+
+  For a signed-in student the page also hands it floor plans (core/campus/indoor.ts), one a building. Zoomed in far
+  enough for rooms to read, a building with a plan is drawn as that floor: its rooms, the room a marker is in tinted,
+  and the parts of a route that are on another floor of it drawn faint. A building with floors opens a floor
+  switcher when clicked; the page decides which plans to load and pass.
 -->
 <script lang="ts">
-  import { Maximize, Minus, Plus } from "@lucide/svelte";
+  import { Maximize, Minus, Plus, X } from "@lucide/svelte";
   import { untrack } from "svelte";
   import IconButton from "$lib/components/ui/IconButton.svelte";
   import { findBuilding, WAY, type Box, type Building, type Campus, type Point } from "$lib/core/campus/campus";
+  import { buildingOf, type FloorPlan, type RoomKind } from "$lib/core/campus/indoor";
   import { colorIndex } from "$lib/core/colors";
   import type { MapPin, MapRoute } from "./map-types";
   import {
@@ -19,11 +25,16 @@
     boxAround,
     centeredOn,
     centerOf,
+    clusterNear,
     contains,
     fitBox,
+    floorChanges,
     keepInside,
+    levelOf,
+    overlaps,
     panBy,
     placeLabels,
+    runsOf,
     union,
     zoomAbout,
     type LabelBox,
@@ -38,6 +49,11 @@
     onselect,
     fitKey,
     label,
+    plans = [],
+    building: picked = null,
+    onbuilding,
+    onfloor,
+    follow = false,
     class: className = "",
   }: {
     campus: Campus;
@@ -51,6 +67,16 @@
     fitKey?: string;
     /** Accessible name of the map. */
     label: string;
+    /** Floor plans to draw inside their buildings: at most one a building. */
+    plans?: FloorPlan[];
+    /** The building whose floors are being chosen among: its floor switcher shows. */
+    building?: string | null;
+    /** A building that has floors was clicked; null when the switcher is closed. */
+    onbuilding?: (code: string | null) => void;
+    /** A floor was picked in the switcher. */
+    onfloor?: (building: string, level: string) => void;
+    /** Move the view to the selected marker or route whenever `selected` changes to one. */
+    follow?: boolean;
     /** Sets the map's size: it fills the box this gives it. */
     class?: string;
   } = $props();
@@ -60,6 +86,14 @@
   const PIN_PITCH = PIN + 3;
   const PINS_A_ROW = 4;
   const LABEL_HEIGHT = 13;
+  const ROOM_LABEL_HEIGHT = 11;
+  /** Rooms read from about this many pixels a meter up; below it a building is its outline. */
+  const PLAN_SCALE = 1.2;
+  /** Following a selection never zooms closer than this: a walk, and a marker's room. */
+  const FOLLOW_ROUTE_SCALE = 4;
+  const FOLLOW_PIN_SCALE = 3;
+  /** Rooms are drawn a kind at a time in this order, so the ones that matter end up on top. */
+  const KINDS: readonly RoomKind[] = ["closed", "corridor", "restroom", "stairs", "elevator", "room"];
   /** Routes are drawn in this order, so the ones that matter most end up on top. */
   const TONE_ORDER = { quiet: 0, ok: 1, tight: 2, late: 3 } as const;
   const hintId = $props.id();
@@ -80,9 +114,9 @@
 
   // --- What is drawn ------------------------------------------------------------------------------------------------
 
-  function trace(points: readonly Point[], close = false): string {
+  function trace(points: readonly Point[], close = false, digits = 1): string {
     let d = "";
-    for (const [i, [x, y]] of points.entries()) d += `${i === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`;
+    for (const [i, [x, y]] of points.entries()) d += `${i === 0 ? "M" : "L"}${x.toFixed(digits)} ${y.toFixed(digits)}`;
     return close ? `${d}Z` : d;
   }
 
@@ -108,14 +142,28 @@
     })),
   );
 
-  /** The markers by building. Buildings off the paths' area (a campus elsewhere) are left to the list beside the map. */
-  const groups = $derived.by(() => {
-    const byBuilding = new Map<Building, MapPin[]>();
+  /** A marker and the spot it marks: its room when the page knows it, else the middle of its building. */
+  interface Anchor {
+    pin: MapPin;
+    building: Building;
+    at: Point;
+  }
+
+  /** Buildings off the paths' area (a campus elsewhere) are left to the list beside the map. */
+  const anchors = $derived.by(() => {
+    const out: Anchor[] = [];
     for (const pin of pins) {
       const building = findBuilding(campus, pin.building);
       if (building === undefined || !contains(campus.bounds, building.at)) continue;
-      byBuilding.set(building, [...(byBuilding.get(building) ?? []), pin]);
+      out.push({ pin, building, at: pin.room?.at ?? building.at });
     }
+    return out;
+  });
+
+  /** The markers by building. */
+  const groups = $derived.by(() => {
+    const byBuilding = new Map<Building, MapPin[]>();
+    for (const { pin, building } of anchors) byBuilding.set(building, [...(byBuilding.get(building) ?? []), pin]);
     return byBuilding;
   });
 
@@ -127,24 +175,104 @@
     return color === undefined || color === null ? undefined : `--course: var(--c${colorIndex(color)})`;
   }
 
-  /** The rows a building's markers make, and how tall they are together. */
+  // --- Floor plans --------------------------------------------------------------------------------------------------
+
+  /** A plan ready to draw: its rooms as one path a kind, each room's own path by name, and the named rooms by size. */
+  interface Sheet {
+    plan: FloorPlan;
+    kinds: Record<RoomKind, string>;
+    byName: Map<string, string>;
+    named: { name: string; at: Point; width: number; height: number }[];
+  }
+
+  /** Built once for each set of plans: the strings are long. One plan a building, the first given. */
+  const sheets = $derived.by(() => {
+    const out = new Map<Building, Sheet>();
+    for (const plan of plans) {
+      const building = findBuilding(campus, plan.building);
+      if (building === undefined || out.has(building)) continue;
+      const kinds: Record<RoomKind, string> = { room: "", corridor: "", stairs: "", elevator: "", restroom: "", closed: "" };
+      const byName = new Map<string, string>();
+      const named: Sheet["named"] = [];
+      for (const room of plan.rooms) {
+        const d = room.outlines.map((ring) => trace(ring, true, 2)).join("");
+        kinds[room.kind] += d;
+        if (room.name === "") continue;
+        const key = room.name.toUpperCase();
+        if (!byName.has(key)) byName.set(key, d);
+        const box = room.kind === "room" ? boxAround(room.outlines.flat()) : null;
+        if (box !== null) named.push({ name: room.name, at: room.at, width: box[2] - box[0], height: box[3] - box[1] });
+      }
+      named.sort((a, b) => b.width * b.height - a.width * a.height);
+      out.set(building, { plan, kinds, byName, named });
+    }
+    return out;
+  });
+
+  const NO_SHEETS = new Map<Building, Sheet>();
+  /** Is the map zoomed in far enough for rooms to read? (Its own value, so a zoom that doesn't cross it changes nothing.) */
+  const detailed = $derived(scale >= PLAN_SCALE);
+  /** The plans on show: none until the map is zoomed in that far. */
+  const drawn = $derived(detailed ? sheets : NO_SHEETS);
+
+  /** The level a marker's room is on when its building is showing another floor; else null. */
+  function elsewhere(pin: MapPin, building: Building): string | null {
+    const sheet = drawn.get(building);
+    if (sheet === undefined || pin.room === undefined || pin.room.floor === sheet.plan.floor) return null;
+    return levelOf(pin.room.floor);
+  }
+
+  /** The rooms markers are in, on the floors on show, each in its marker's color. */
+  const tinted = $derived.by(() => {
+    const out = new Map<string, { d: string; color: number | null }>();
+    for (const { pin, building } of anchors) {
+      const sheet = drawn.get(building);
+      if (sheet === undefined || pin.room === undefined || pin.room.floor !== sheet.plan.floor) continue;
+      const d = sheet.byName.get(pin.room.name.toUpperCase());
+      const key = `${pin.room.floor}/${pin.room.name}`;
+      if (d !== undefined && !out.has(key)) out.set(key, { d, color: pin.color });
+    }
+    return [...out].map(([key, room]) => ({ key, ...room }));
+  });
+
+  // --- Markers and labels -------------------------------------------------------------------------------------------
+
+  /** The rows a block of markers makes. */
   function rowsOf(count: number): number {
     return Math.ceil(count / PINS_A_ROW);
   }
 
-  /** Markers, where they go at this scale (before the map's shift): side by side on their building, in rows of four. */
+  /**
+   * Markers that would sit on each other at this scale, as blocks: side by side around the middle of their spots,
+   * in rows of four. Markers in different rooms come apart as the map zooms in.
+   */
+  const blocks = $derived(
+    clusterNear(
+      anchors.map((anchor) => ({ item: anchor, x: anchor.at[0] * scale, y: anchor.at[1] * scale })),
+      PIN_PITCH,
+      PINS_A_ROW,
+    ).map((cluster) => ({
+      ...cluster,
+      width: Math.min(cluster.members.length, PINS_A_ROW) * PIN_PITCH,
+      height: rowsOf(cluster.members.length) * PIN_PITCH,
+    })),
+  );
+
+  /** Markers, where they go at this scale (before the map's shift). */
   const markers = $derived.by(() => {
-    const out: { pin: MapPin; x: number; y: number }[] = [];
+    const out: { pin: MapPin; building: Building; x: number; y: number; away: string | null }[] = [];
     const order = new Map(pins.map((pin, i) => [pin, i]));
-    for (const [building, list] of groups) {
-      const rows = rowsOf(list.length);
-      for (const [i, pin] of list.entries()) {
+    for (const block of blocks) {
+      const rows = rowsOf(block.members.length);
+      for (const [i, { pin, building }] of block.members.entries()) {
         const row = Math.floor(i / PINS_A_ROW);
-        const inRow = Math.min(PINS_A_ROW, list.length - row * PINS_A_ROW);
+        const inRow = Math.min(PINS_A_ROW, block.members.length - row * PINS_A_ROW);
         out.push({
           pin,
-          x: building.at[0] * scale + ((i % PINS_A_ROW) - (inRow - 1) / 2) * PIN_PITCH,
-          y: building.at[1] * scale + (row - (rows - 1) / 2) * PIN_PITCH,
+          building,
+          x: block.x + ((i % PINS_A_ROW) - (inRow - 1) / 2) * PIN_PITCH,
+          y: block.y + (row - (rows - 1) / 2) * PIN_PITCH,
+          away: elsewhere(pin, building),
         });
       }
     }
@@ -164,42 +292,78 @@
   });
 
   /**
-   * The building codes to show at this scale. A building with markers always has its code, under them. Any other
-   * building gets it once the building is about as big on screen as the code, and only where it clears the labels and
-   * markers already there, so zooming in brings more of them out.
+   * The building codes to show at this scale. A building with markers or with its floor on show always has its code
+   * (and the floor's level, "GHC 4"), moved under a block of markers that would cover it. Any other building gets its
+   * code once it is about as big on screen as the code, and only where it clears the labels and markers already
+   * there, so zooming in brings more of them out.
    */
   const labels = $derived.by(() => {
-    const taken: LabelBox[] = [];
-    const candidates: (LabelBox & { building: Building; always: boolean })[] = [];
+    const candidates: (LabelBox & { building: Building; text: string; always: boolean })[] = [];
     for (const building of byImportance) {
-      const list = groups.get(building);
-      const x = building.at[0] * scale;
-      const y = building.at[1] * scale;
-      const labelWidth = building.code.length * 7.2 + 4;
-      if (list !== undefined) {
-        const block = {
-          x,
-          y,
-          width: Math.min(list.length, PINS_A_ROW) * PIN_PITCH,
-          height: rowsOf(list.length) * PIN_PITCH,
-        };
-        taken.push(block);
-        candidates.push({
-          building,
-          always: true,
-          x,
-          y: y + block.height / 2 + LABEL_HEIGHT / 2 + 1,
-          width: labelWidth,
-          height: LABEL_HEIGHT,
-        });
+      const sheet = drawn.get(building);
+      const text = sheet === undefined ? building.code : `${building.code} ${sheet.plan.level}`;
+      const labelWidth = text.length * 7.2 + 4;
+      let x = building.at[0] * scale;
+      let y = building.at[1] * scale;
+      if (groups.has(building) || sheet !== undefined) {
+        const covered = blocks.find((block) => overlaps(block, { x, y, width: labelWidth, height: LABEL_HEIGHT }, 1));
+        if (covered !== undefined) {
+          x = covered.x;
+          y = covered.y + covered.height / 2 + LABEL_HEIGHT / 2 + 1;
+        }
+        candidates.push({ building, text, always: true, x, y, width: labelWidth, height: LABEL_HEIGHT });
         continue;
       }
       const across = (building.box[2] - building.box[0]) * scale;
       const down = (building.box[3] - building.box[1]) * scale;
       if (across < labelWidth || down < LABEL_HEIGHT) continue;
-      candidates.push({ building, always: false, x, y, width: labelWidth, height: LABEL_HEIGHT });
+      candidates.push({ building, text, always: false, x, y, width: labelWidth, height: LABEL_HEIGHT });
     }
-    return placeLabels(candidates, taken);
+    return placeLabels(candidates, blocks);
+  });
+
+  /**
+   * Room names on the floors on show. A room a marker is in always has its name, over the marker; any other room
+   * gets it once the name fits inside the room, biggest rooms first, clear of the markers and the building codes.
+   */
+  const roomNames = $derived.by(() => {
+    if (drawn.size === 0) return [];
+    const candidates: (LabelBox & { key: string; text: string; always: boolean })[] = [];
+    const marked = new Set<string>();
+    for (const block of blocks) {
+      const [first] = block.members;
+      const room = first?.pin.room;
+      if (first === undefined || room === undefined || drawn.get(first.building)?.plan.floor !== room.floor) continue;
+      // A block of markers from several rooms (they only meet when far apart rooms are close on screen) names none.
+      if (block.members.some((m) => m.pin.room?.floor !== room.floor || m.pin.room.name !== room.name)) continue;
+      marked.add(`${room.floor}/${room.name.toUpperCase()}`);
+      candidates.push({
+        key: `marked/${room.floor}/${room.name}`,
+        text: room.name,
+        always: true,
+        x: block.x,
+        y: block.y - block.height / 2 - ROOM_LABEL_HEIGHT / 2 - 1,
+        width: room.name.length * 6 + 4,
+        height: ROOM_LABEL_HEIGHT,
+      });
+    }
+    for (const sheet of drawn.values()) {
+      for (const [i, room] of sheet.named.entries()) {
+        const labelWidth = room.name.length * 5.8 + 6;
+        if (room.width * scale < labelWidth || room.height * scale < ROOM_LABEL_HEIGHT + 2) continue;
+        if (marked.has(`${sheet.plan.floor}/${room.name.toUpperCase()}`)) continue;
+        candidates.push({
+          key: `${sheet.plan.floor}/${i}`,
+          text: room.name,
+          always: false,
+          x: room.at[0] * scale,
+          y: room.at[1] * scale,
+          width: labelWidth,
+          height: ROOM_LABEL_HEIGHT,
+        });
+      }
+    }
+    return placeLabels(candidates, [...blocks, ...labels], 1);
   });
 
   /** Is the emphasized thing a route or a marker of this map (not something the map isn't showing)? */
@@ -209,15 +373,57 @@
       : null,
   );
 
+  /** Is this floor ("WEH-6") one that its building, showing a plan, isn't showing? */
+  function offView(floor: string): boolean {
+    const building = findBuilding(campus, buildingOf(floor));
+    const sheet = building === undefined ? undefined : drawn.get(building);
+    return sheet !== undefined && sheet.plan.floor !== floor;
+  }
+
+  /**
+   * Each route as the runs it is drawn in. A route through buildings is cut where its floor changes, and a run on a
+   * floor its building isn't showing is drawn faint; any other route is one run.
+   */
   const lines = $derived(
     routes
-      .map((route) => ({ route, d: trace(route.points) }))
+      .map((route) => {
+        const { points, levels } = route;
+        const runs =
+          levels === undefined || levels.length !== points.length
+            ? [{ d: trace(points), off: false }]
+            : runsOf(levels).map((run) => ({
+                d: trace(points.slice(run.from, run.to + 1)),
+                off: run.level !== null && offView(run.level),
+              }));
+        return { route, runs };
+      })
       .toSorted(
         (a, b) =>
           Number(a.route.id === emphasis) - Number(b.route.id === emphasis) ||
           TONE_ORDER[a.route.tone] - TONE_ORDER[b.route.tone],
       ),
   );
+
+  /** Where routes go up or down inside a building, marked while rooms are on show. */
+  const changes = $derived.by(() => {
+    if (!detailed) return [];
+    return routes.flatMap((route) =>
+      route.levels === undefined || route.levels.length !== route.points.length
+        ? []
+        : floorChanges(route.points, route.levels).map((change, i) => ({
+            ...change,
+            key: `${route.id}/${i}`,
+            route,
+            title: `Changes floor: ${change.building} ${change.from} to ${change.to}`,
+          })),
+    );
+  });
+
+  /** The building whose floors are being chosen among, when it has any. */
+  const chosen = $derived.by(() => {
+    const building = picked === null ? undefined : findBuilding(campus, picked);
+    return building !== undefined && building.floors.length > 0 ? building : null;
+  });
 
   // Streets and paths have a width in meters, so they grow as the map zooms in, within what still reads as a line.
   const widths = $derived(
@@ -328,6 +534,38 @@
     });
   });
 
+  /** The view that shows a marker's room (or its building) or the whole of a route, closer than the usual fit. */
+  function closeUp(id: string): View | null {
+    const padding = width < 480 ? 36 : 56;
+    const route = routes.find((r) => r.id === id);
+    if (route !== undefined) {
+      const box = boxAround(route.points.filter((point) => contains(campus.bounds, point, 100)));
+      return box === null ? null : fitBox(box, size(), { padding, minSpan: 0, maxScale: FOLLOW_ROUTE_SCALE });
+    }
+    const anchor = anchors.find((a) => a.pin.id === id);
+    if (anchor === undefined) return null;
+    if (anchor.pin.room !== undefined) return centeredOn(anchor.at, FOLLOW_PIN_SCALE, size());
+    return fitBox(anchor.building.box, size(), { padding, minSpan: 0, maxScale: FOLLOW_PIN_SCALE });
+  }
+
+  // With `follow`, the view goes to whatever becomes selected. A selection cleared leaves the view where it is, and
+  // from then on the map is the student's to move (fitKey or the fit button shows everything again).
+  let followed: string | null = null;
+  $effect(() => {
+    const id = emphasis;
+    const on = follow;
+    if (width === 0 || height === 0) return;
+    untrack(() => {
+      if (id === followed) return;
+      followed = id;
+      if (!on || id === null) return;
+      const to = closeUp(id);
+      if (to === null) return;
+      untouched = false;
+      flyTo(keepInside(to, size(), campus.bounds));
+    });
+  });
+
   $effect(() => () => cancelAnimationFrame(frame));
 
   // --- Input --------------------------------------------------------------------------------------------------------
@@ -426,6 +664,28 @@
     event.preventDefault();
   }
 
+  // The floor on show is kept in sight in the switcher, which scrolls when a building has more floors than fit.
+  let floorList = $state<HTMLDivElement>();
+  $effect(() => {
+    const list = floorList;
+    void (chosen === null ? null : sheets.get(chosen)?.plan.level);
+    void width;
+    if (list === undefined) return;
+    const pressed = list.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (pressed === null) return;
+    const box = list.getBoundingClientRect();
+    const at = pressed.getBoundingClientRect();
+    list.scrollLeft += at.left - box.left - (box.width - at.width) / 2;
+    list.scrollTop += at.top - box.top - (box.height - at.height) / 2;
+  });
+
+  /** A click on a building with floors opens its floor switcher; on any other building it is a click on the map. */
+  function pick(event: MouseEvent, building: Building): void {
+    if (onbuilding === undefined || building.floors.length === 0) return;
+    event.stopPropagation();
+    onbuilding(building.code);
+  }
+
   function activate(event: KeyboardEvent, id: string): void {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
@@ -472,6 +732,7 @@
 >
   <p id={hintId} class="sr-only">
     Drag to move the map. With the keyboard: arrow keys move it, plus and minus zoom, and 0 shows everything again.
+    {#if onbuilding}A building with floors opens its list of floors.{/if}
   </p>
 
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -486,23 +747,59 @@
       <path d={ground.service} class="way service" />
       <path d={ground.paths} class="way path" />
       {#each shapes as shape (shape.building.code)}
-        <path d={shape.d} class="building {groups.has(shape.building) ? 'marked' : ''}" style={tint(shape.building)}>
+        {@const planned = drawn.has(shape.building)}
+        <path
+          d={shape.d}
+          class="building {planned ? 'planned' : groups.has(shape.building) ? 'marked' : ''} {onbuilding !== undefined &&
+          shape.building.floors.length > 0
+            ? 'pickable'
+            : ''} {shape.building === chosen ? 'picked' : ''}"
+          style={planned ? undefined : tint(shape.building)}
+          onclick={(event) => pick(event, shape.building)}
+        >
           <title>{shape.building.name} ({shape.building.code})</title>
         </path>
       {/each}
+      <!-- Floors on show: clicks go through them to their building. -->
+      <g class="pointer-events-none">
+        {#each drawn as [building, sheet] (building.code)}
+          <g class="plan">
+            {#each KINDS as kind (kind)}
+              {#if sheet.kinds[kind] !== ""}<path d={sheet.kinds[kind]} class="room room-{kind}" />{/if}
+            {/each}
+          </g>
+        {/each}
+        {#each tinted as room (room.key)}
+          <path
+            d={room.d}
+            class="room room-marked"
+            style={room.color === null ? undefined : `--course: var(--c${colorIndex(room.color)})`}
+          />
+        {/each}
+        {#each shapes as shape (shape.building.code)}
+          {#if drawn.has(shape.building)}<path d={shape.d} class="edge {shape.building === chosen ? 'picked' : ''}" />{/if}
+        {/each}
+      </g>
     </g>
 
     <g transform={shift} aria-hidden="true" class="pointer-events-none">
+      {#each roomNames as item (item.key)}
+        {#if !item.always}<text x={item.x} y={item.y} class="room-name">{item.text}</text>{/if}
+      {/each}
       {#each labels as item (item.building.code)}
-        {#if !item.always}<text x={item.x} y={item.y} class="label">{item.building.code}</text>{/if}
+        {#if !item.always}<text x={item.x} y={item.y} class="label">{item.text}</text>{/if}
       {/each}
     </g>
 
     <g transform={world} aria-hidden="true">
-      {#each lines as { route, d } (route.id)}
+      {#each lines as { route, runs } (route.id)}
         <g class="route tone-{route.tone} {route.id === emphasis ? 'chosen' : emphasis === null ? '' : 'receded'}">
-          <path {d} class="halo" />
-          <path {d} class="line" />
+          {#each runs as run, i (i)}
+            {#if !run.off}<path d={run.d} class="halo" />{/if}
+          {/each}
+          {#each runs as run, i (i)}
+            <path d={run.d} class="line {run.off ? 'off' : ''}" />
+          {/each}
         </g>
       {/each}
     </g>
@@ -528,10 +825,29 @@
       {/each}
     </g>
 
-    <!-- The codes of buildings with markers go over the routes, which start under them. -->
+    <!-- Where a route goes up or down a floor: a ring on the line, named for what it is. -->
+    <g transform={shift}>
+      {#each changes as change (change.key)}
+        <circle
+          cx={change.at[0] * scale}
+          cy={change.at[1] * scale}
+          r="4.5"
+          role="img"
+          aria-label={change.title}
+          class="change tone-{change.route.tone} {emphasis !== null && change.route.id !== emphasis ? 'receded' : ''}"
+        >
+          <title>{change.title}</title>
+        </circle>
+      {/each}
+    </g>
+
+    <!-- The codes of buildings with markers or a floor on show go over the routes, which start under them. -->
     <g transform={shift} aria-hidden="true" class="pointer-events-none">
+      {#each roomNames as item (item.key)}
+        {#if item.always}<text x={item.x} y={item.y} class="room-name marked">{item.text}</text>{/if}
+      {/each}
       {#each labels as item (item.building.code)}
-        {#if item.always}<text x={item.x} y={item.y} class="label marked">{item.building.code}</text>{/if}
+        {#if item.always}<text x={item.x} y={item.y} class="label marked">{item.text}</text>{/if}
       {/each}
     </g>
   </svg>
@@ -540,10 +856,11 @@
     class="pointer-events-none absolute top-0 left-0 {ready ? '' : 'invisible'}"
     style="transform: translate({(-view.x * view.scale).toFixed(2)}px, {(-view.y * view.scale).toFixed(2)}px)"
   >
-    {#each markers as { pin, x, y } (pin.id)}
+    {#each markers as { pin, x, y, away } (pin.id)}
+      {@const title = away === null ? pin.title : `${pin.title}, on floor ${away}`}
       <button
         type="button"
-        class="pin {pin.id === emphasis
+        class="pin {away === null ? '' : 'elsewhere'} {pin.id === emphasis
           ? 'chosen'
           : emphasis !== null && pins.some((p) => p.id === emphasis)
             ? 'receded'
@@ -551,15 +868,85 @@
         style="left: {x.toFixed(1)}px; top: {y.toFixed(1)}px; {pin.color === null
           ? ''
           : `--course: var(--c${colorIndex(pin.color)})`}"
-        title={pin.title}
-        aria-label={pin.title}
+        {title}
+        aria-label={title}
         aria-pressed={pin.id === emphasis}
         onclick={() => onselect?.(pin.id)}
       >
         {pin.label}
       </button>
     {/each}
+    <!-- For the keyboard, which can't click a building: a button under the code of each building that has markers or
+         a floor on show, seen only while it has the focus. -->
+    {#if onbuilding}
+      {#each labels as item (item.building.code)}
+        {#if item.always && item.building.floors.length > 0}
+          <button
+            type="button"
+            class="floors-key"
+            style="left: {item.x.toFixed(1)}px; top: {(item.y + LABEL_HEIGHT / 2 + 2).toFixed(1)}px"
+            aria-expanded={item.building === chosen}
+            onclick={() => onbuilding(item.building.code)}
+          >
+            Floors of {item.building.code}
+          </button>
+        {/if}
+      {/each}
+    {/if}
   </div>
+
+  {#if chosen}
+    {@const showing = sheets.get(chosen)?.plan.level ?? null}
+    {@const narrow = width < 480}
+    <!-- A column in a corner of a wide map, top floor first as the building stands; a strip along the top of a narrow
+         one (a phone), lowest floor first, so it doesn't cover the side of the map. -->
+    <div
+      data-map-control
+      role="group"
+      aria-label="Floors of {chosen.name}"
+      class="absolute top-2 left-2 flex cursor-default rounded-field border border-line bg-surface shadow-popover {narrow
+        ? 'max-w-[calc(100%-4.25rem)] items-center'
+        : 'max-h-[calc(100%-2.25rem)] flex-col'}"
+    >
+      <div
+        class="flex shrink-0 items-center gap-1 border-line {narrow
+          ? 'order-last border-l p-0.5'
+          : 'border-b py-0.5 pr-0.5 pl-2.5'}"
+      >
+        {#if !narrow}
+          <span class="flex-1 text-label-md font-semibold text-strong" title={chosen.name}>{chosen.code}</span>
+        {/if}
+        <IconButton
+          label="Close the floor list"
+          icon={X}
+          size="sm"
+          class="max-md:size-9"
+          onclick={() => onbuilding?.(null)}
+        />
+      </div>
+      {#if narrow}
+        <span class="shrink-0 pr-1 pl-2.5 text-label-md font-semibold text-strong" title={chosen.name}
+          >{chosen.code}</span
+        >
+      {/if}
+      <div
+        bind:this={floorList}
+        class="flex min-h-0 min-w-0 gap-0.5 p-1 {narrow ? 'overflow-x-auto' : 'flex-col overflow-y-auto'}"
+      >
+        {#each narrow ? chosen.floors : chosen.floors.toReversed() as level (level)}
+          <button
+            type="button"
+            class="floor"
+            aria-pressed={level === showing}
+            aria-label="Floor {level}"
+            onclick={() => onfloor?.(chosen.code, level)}
+          >
+            {level}
+          </button>
+        {/each}
+      </div>
+    </div>
+  {/if}
 
   <div
     data-map-control
@@ -610,12 +997,22 @@
     --lane: color-mix(in oklab, var(--color-line-strong) 42%, var(--ground));
     --block: color-mix(in oklab, var(--color-line-strong) 50%, var(--color-surface));
     --block-edge: var(--color-line-strong);
+    /* A floor on show: halls are the lightest thing on it, rooms a step toward the building's own color, and what
+       nobody walks into (shafts, plant rooms) the building's color itself. */
+    --hall: var(--color-surface);
+    --cell: color-mix(in oklab, var(--color-line-strong) 26%, var(--color-surface));
+    --wall: color-mix(in oklab, var(--color-line-strong) 80%, var(--color-surface));
+    --climb: color-mix(in oklab, var(--color-accent) 24%, var(--color-surface));
     background: var(--ground);
   }
 
   :global(.dark) .campus-map {
     --street: var(--color-line);
     --lane: color-mix(in oklab, var(--color-line-strong) 55%, var(--ground));
+    --hall: color-mix(in oklab, var(--color-line-strong) 62%, var(--color-surface));
+    --cell: color-mix(in oklab, var(--color-line-strong) 24%, var(--color-surface));
+    --wall: color-mix(in oklab, var(--color-line-strong) 90%, var(--color-surface));
+    --climb: color-mix(in oklab, var(--color-accent) 34%, var(--color-surface));
   }
 
   path {
@@ -656,6 +1053,86 @@
     stroke-width: 1.5px;
   }
 
+  .building.pickable {
+    cursor: pointer;
+  }
+
+  .campus-map:global(.cursor-grabbing) .building.pickable {
+    cursor: grabbing;
+  }
+
+  .building.picked {
+    stroke: var(--color-strong);
+    stroke-width: 2px;
+  }
+
+  /* Under a floor on show, the building is the floor's own ground: whatever the plan leaves out is wall or shaft. */
+  .building.planned {
+    fill: var(--block);
+    stroke: none;
+  }
+
+  .room {
+    fill: var(--cell);
+    fill-rule: evenodd;
+    stroke: var(--wall);
+    stroke-width: 0.6px;
+    stroke-linejoin: round;
+  }
+
+  .room-corridor {
+    fill: var(--hall);
+    stroke: none;
+  }
+
+  .room-closed {
+    fill: var(--block);
+    stroke: none;
+  }
+
+  .room-stairs,
+  .room-elevator {
+    fill: var(--climb);
+    stroke: color-mix(in oklab, var(--color-accent) 55%, var(--wall));
+  }
+
+  .room-marked {
+    fill: color-mix(in oklab, var(--course, var(--color-muted)) 46%, var(--color-surface));
+    stroke: var(--course, var(--color-ink));
+    stroke-width: 1.75px;
+  }
+
+  /* The building's edge again, over its rooms. (Not called "outline": that is a utility class of the app's.) */
+  .edge {
+    fill: none;
+    stroke: var(--block-edge);
+    stroke-width: 1.25px;
+    stroke-linejoin: round;
+  }
+
+  .edge.picked {
+    stroke: var(--color-strong);
+    stroke-width: 2px;
+  }
+
+  .room-name {
+    fill: var(--color-ink);
+    font-size: 9.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    text-anchor: middle;
+    dominant-baseline: central;
+  }
+
+  .room-name.marked {
+    fill: var(--color-strong);
+    font-weight: 700;
+    paint-order: stroke;
+    stroke: var(--color-surface);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+  }
+
   .label {
     fill: var(--color-ink);
     font-size: 11px;
@@ -694,6 +1171,23 @@
   .line {
     stroke: var(--tone);
     stroke-width: 4px;
+  }
+
+  /* A stretch on a floor its building isn't showing: there, but not on this floor. */
+  .line.off {
+    stroke-width: 2.5px;
+    stroke-dasharray: 2 6;
+    opacity: 0.55;
+  }
+
+  .change {
+    fill: var(--color-surface);
+    stroke: var(--tone);
+    stroke-width: 2.5px;
+  }
+
+  .change.receded {
+    opacity: 0.35;
   }
 
   .chosen .halo {
@@ -784,6 +1278,65 @@
 
   .pin.receded {
     opacity: 0.55;
+  }
+
+  /* On a floor its building isn't showing: hollow, so it reads as not here. */
+  .pin.elsewhere {
+    border: 1.5px dashed color-mix(in oklab, var(--course, var(--color-muted)) 84%, var(--color-strong));
+    background: color-mix(in oklab, var(--color-surface) 82%, transparent);
+    color: color-mix(in oklab, var(--course, var(--color-muted)) 70%, var(--color-strong));
+  }
+
+  .floors-key {
+    position: absolute;
+    padding: 2px 8px;
+    border: 1px solid var(--color-line-strong);
+    border-radius: 9999px;
+    background: var(--color-surface);
+    color: var(--color-strong);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    transform: translateX(-50%);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .floors-key:focus-visible {
+    z-index: 2;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .floor {
+    display: grid;
+    flex: none;
+    min-width: 2.25rem;
+    height: 1.75rem;
+    place-items: center;
+    padding: 0 0.5rem;
+    border-radius: 6px;
+    color: var(--color-ink);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  .floor:hover {
+    background: var(--color-hover);
+  }
+
+  .floor[aria-pressed="true"] {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  @media (pointer: coarse) {
+    .floor {
+      min-width: 2rem;
+      height: 2rem;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

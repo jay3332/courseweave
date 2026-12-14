@@ -16,7 +16,8 @@ export interface Size {
 }
 
 export const MIN_SCALE = 0.15;
-export const MAX_SCALE = 6;
+/** Close enough to read a small office's number on its floor plan. */
+export const MAX_SCALE = 10;
 /** A fitted view never shows less than this many meters across, so one building isn't blown up to fill the map. */
 export const MIN_SPAN = 250;
 
@@ -73,12 +74,17 @@ export function contains(box: Box, point: Point, margin = 0): boolean {
 
 /**
  * The view that shows all of `box`, centered, with `padding` pixels clear on every side. A small box is shown with
- * `minSpan` meters across rather than magnified, and the scale stays within the zoom limits.
+ * `minSpan` meters across rather than magnified, never closer than `maxScale`, and the scale stays within the zoom
+ * limits.
  */
 export function fitBox(
   box: Box,
   size: Size,
-  { padding = 40, minSpan = MIN_SPAN }: { padding?: number; minSpan?: number } = {},
+  {
+    padding = 40,
+    minSpan = MIN_SPAN,
+    maxScale = MAX_SCALE,
+  }: { padding?: number; minSpan?: number; maxScale?: number } = {},
 ): View {
   const center: Point = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
   const room = {
@@ -88,8 +94,8 @@ export function fitBox(
   const across = Math.max(box[2] - box[0], 1);
   const down = Math.max(box[3] - box[1], 1);
   const fit = Math.min(room.width / across, room.height / down);
-  const widest = Math.min(room.width, room.height) / minSpan;
-  return centeredOn(center, clampScale(Math.min(fit, widest)), size);
+  const widest = minSpan > 0 ? Math.min(room.width, room.height) / minSpan : Infinity;
+  return centeredOn(center, clampScale(Math.min(fit, widest, maxScale)), size);
 }
 
 /** The view at `scale` (within the limits) that keeps the campus point under `pixel` where it is. */
@@ -133,7 +139,8 @@ export interface LabelBox {
   height: number;
 }
 
-function overlap(a: LabelBox, b: LabelBox, gap: number): boolean {
+/** Do two boxes come within `gap` pixels of each other? */
+export function overlaps(a: LabelBox, b: LabelBox, gap = 0): boolean {
   return (
     Math.abs(a.x - b.x) * 2 < a.width + b.width + 2 * gap &&
     Math.abs(a.y - b.y) * 2 < a.height + b.height + 2 * gap
@@ -152,9 +159,121 @@ export function placeLabels<T extends LabelBox & { always?: boolean }>(
   const kept: T[] = [];
   const busy: LabelBox[] = [...taken];
   for (const label of candidates) {
-    if (label.always !== true && busy.some((other) => overlap(label, other, gap))) continue;
+    if (label.always !== true && busy.some((other) => overlaps(label, other, gap))) continue;
     kept.push(label);
     busy.push(label);
   }
   return kept;
+}
+
+export interface Cluster<T> {
+  /** The middle of its members' own places, in pixels at the view's scale. */
+  x: number;
+  y: number;
+  members: T[];
+}
+
+/**
+ * Groups markers that would sit on each other: each joins the first group whose block (its members side by side,
+ * `pitch` pixels each, in rows of `row`) it would touch, else starts one. Markers apart stay where they are; a group
+ * is laid out as a block around the middle of its members.
+ */
+export function clusterNear<T>(
+  items: readonly { item: T; x: number; y: number }[],
+  pitch: number,
+  row = 4,
+): Cluster<T>[] {
+  const clusters: (Cluster<T> & { sumX: number; sumY: number })[] = [];
+  for (const { item, x, y } of items) {
+    const near = clusters.find((cluster) => {
+      const count = cluster.members.length;
+      const across = (Math.min(count, row) * pitch) / 2;
+      const down = (Math.ceil(count / row) * pitch) / 2;
+      return (
+        Math.abs(cluster.x - x) < across + pitch / 2 && Math.abs(cluster.y - y) < down + pitch / 2
+      );
+    });
+    if (near === undefined) clusters.push({ x, y, members: [item], sumX: x, sumY: y });
+    else {
+      near.members.push(item);
+      near.sumX += x;
+      near.sumY += y;
+      near.x = near.sumX / near.members.length;
+      near.y = near.sumY / near.members.length;
+    }
+  }
+  return clusters.map(({ x, y, members }) => ({ x, y, members }));
+}
+
+/** The building a floor code names: "GHC" for "GHC-4". */
+function buildingPart(floor: string): string {
+  const dash = floor.indexOf("-");
+  return dash === -1 ? floor : floor.slice(0, dash);
+}
+
+/** The level a floor code names: "4" for "GHC-4". */
+export function levelOf(floor: string): string {
+  const dash = floor.indexOf("-");
+  return dash === -1 ? "" : floor.slice(dash + 1);
+}
+
+/** A stretch of a route on one floor (or outdoors, `level` null): its points are `from` to `to`, both counted. */
+export interface Run {
+  level: string | null;
+  from: number;
+  to: number;
+}
+
+/**
+ * A route's points in runs of one floor each, from the floor each point is on. A run ends on the next run's first
+ * point, so the line doesn't break where the floor changes.
+ */
+export function runsOf(levels: readonly (string | null)[]): Run[] {
+  const runs: Run[] = [];
+  for (const [i, level] of levels.entries()) {
+    const last = runs.at(-1);
+    if (last !== undefined && last.level === level) last.to = i;
+    else {
+      if (last !== undefined) last.to = i;
+      runs.push({ level, from: i, to: i });
+    }
+  }
+  return runs;
+}
+
+/** A place where a route goes up or down inside a building. */
+export interface FloorChange {
+  at: Point;
+  building: string;
+  /** The levels it leaves and arrives at: "5", "7". */
+  from: string;
+  to: string;
+}
+
+/**
+ * Where a route changes floor inside a building. Climbing several floors of one stairwell is one change (each
+ * further change within `near` meters of the last joins it), from the first floor to the last.
+ */
+export function floorChanges(
+  points: readonly Point[],
+  levels: readonly (string | null)[],
+  near = 6,
+): FloorChange[] {
+  const changes: FloorChange[] = [];
+  for (let i = 0; i + 1 < levels.length && i + 1 < points.length; i++) {
+    const a = levels[i];
+    const b = levels[i + 1];
+    if (a === null || b === null || a === undefined || b === undefined || a === b) continue;
+    if (buildingPart(a) !== buildingPart(b)) continue;
+    const at = points[i + 1] as Point;
+    const last = changes.at(-1);
+    const joins =
+      last !== undefined &&
+      last.building === buildingPart(a) &&
+      last.to === levelOf(a) &&
+      Math.hypot(last.at[0] - at[0], last.at[1] - at[1]) <= near;
+    if (joins) last.to = levelOf(b);
+    else changes.push({ at, building: buildingPart(a), from: levelOf(a), to: levelOf(b) });
+  }
+  return changes;
 }

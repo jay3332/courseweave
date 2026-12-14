@@ -6,13 +6,18 @@ import {
   boxAround,
   centerOf,
   clampScale,
+  clusterNear,
   contains,
   fitBox,
+  floorChanges,
   keepInside,
+  levelOf,
   MAX_SCALE,
   MIN_SCALE,
+  overlaps,
   panBy,
   placeLabels,
+  runsOf,
   toCampus,
   toScreen,
   union,
@@ -134,5 +139,76 @@ describe("map view", () => {
       placeLabels([label("GHC", 100, 105), label("DH", 160, 100)], taken).map((l) => l.id),
     ).toEqual(["DH"]);
     expect(placeLabels([label("GHC", 100, 105, true)], taken).map((l) => l.id)).toEqual(["GHC"]);
+  });
+});
+
+describe("floors on the map", () => {
+  it("fits no closer than asked, and as close as a small box allows when there's no least span", () => {
+    // 100 m by 50 m into 800 by 600 less 50 a side: 7 px a meter would fit, 4 is the most asked for.
+    const walk = fitBox([1000, -2000, 1100, -1950], size, { padding: 50, minSpan: 0, maxScale: 4 });
+    expect(walk.scale).toBeCloseTo(4);
+    expect(centerOf(walk, size)).toEqual([1050, -1975]);
+    const long = fitBox([1000, -2000, 1700, -1950], size, { padding: 50, minSpan: 0, maxScale: 4 });
+    expect(long.scale).toBeCloseTo(1);
+    // The default still keeps 250 m across.
+    expect(fitBox([1000, -2000, 1100, -1950], size, { padding: 50 }).scale).toBeCloseTo(2);
+  });
+
+  it("splits a route into runs by floor that share their end points", () => {
+    const levels = [null, null, "GHC-4", "GHC-4", "GHC-5", "NSH-3", "NSH-3", null];
+    expect(runsOf(levels)).toEqual([
+      { level: null, from: 0, to: 2 },
+      { level: "GHC-4", from: 2, to: 4 },
+      { level: "GHC-5", from: 4, to: 5 },
+      { level: "NSH-3", from: 5, to: 7 },
+      { level: null, from: 7, to: 7 },
+    ]);
+    expect(runsOf([])).toEqual([]);
+    expect(runsOf(["DH-1", "DH-1"])).toEqual([{ level: "DH-1", from: 0, to: 1 }]);
+    expect(levelOf("CUC-LL")).toBe("LL");
+  });
+
+  it("finds where a route changes floor, a climb of one stairwell as one change", () => {
+    const points: [number, number][] = [
+      [0, 0],
+      [10, 0],
+      [10, 1],
+      [10, 2],
+      [40, 2],
+      [40, 3],
+      [60, 3],
+      [60, 4],
+    ];
+    // Up two floors in one stairwell, along the corridor, down one in another, then across into the next building.
+    const levels = ["WEH-5", "WEH-5", "WEH-6", "WEH-7", "WEH-7", "WEH-6", "WEH-6", "DH-2"];
+    expect(floorChanges(points, levels)).toEqual([
+      { at: [10, 1], building: "WEH", from: "5", to: "7" },
+      { at: [40, 3], building: "WEH", from: "7", to: "6" },
+    ]);
+    expect(floorChanges(points, [null, null, null, null, null, null, null, null])).toEqual([]);
+  });
+
+  it("groups only the markers that would sit on each other", () => {
+    const at = (item: string, x: number, y: number) => ({ item, x, y });
+    const clusters = clusterNear(
+      [at("a", 100, 100), at("b", 110, 104), at("c", 300, 100), at("d", 104, 96)],
+      27,
+    );
+    expect(clusters.map((c) => c.members)).toEqual([["a", "b", "d"], ["c"]]);
+    expect(clusters[0]?.x).toBeCloseTo(104.67, 1);
+    expect(clusters[1]).toEqual({ x: 300, y: 100, members: ["c"] });
+    // A marker next to a row of three is as close to it as one next to a single marker.
+    const row = clusterNear([at("a", 0, 0), at("b", 0, 0), at("c", 0, 0), at("d", 50, 0)], 27);
+    expect(row.map((c) => c.members.length)).toEqual([4]);
+    expect(clusterNear([at("a", 0, 0), at("d", 50, 0)], 27).map((c) => c.members.length)).toEqual([
+      1, 1,
+    ]);
+  });
+
+  it("says when two boxes touch", () => {
+    const box = { x: 0, y: 0, width: 20, height: 10 };
+    expect(overlaps(box, { x: 19, y: 0, width: 20, height: 10 })).toBe(true);
+    expect(overlaps(box, { x: 21, y: 0, width: 20, height: 10 })).toBe(false);
+    expect(overlaps(box, { x: 21, y: 0, width: 20, height: 10 }, 2)).toBe(true);
   });
 });

@@ -2,7 +2,9 @@
   Where a schedule's classes and final exams are on campus, and the walks between them, opened from the schedules
   page (`/schedules?term=F26&map=1`). One day at a time: the day's stops in order, how long each move between them
   takes and whether it is a rush, and the same on a map. Buildings and paths come from core/campus (CMU Maps and
-  OpenStreetMap); rooms link to CMU Maps, which also has the way through the buildings.
+  OpenStreetMap). A signed-in student's campus also has the inside of the buildings (CMU Maps' rooms, graph and
+  floor plans): walks then run from room to room through the buildings, and the map draws the floors they cross.
+  Rooms link to CMU Maps.
 -->
 <script lang="ts">
   import { ExternalLink, Footprints, LogIn, TriangleAlert } from "@lucide/svelte";
@@ -13,7 +15,6 @@
   import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
   import Skeleton from "$lib/components/ui/Skeleton.svelte";
   import { codeLink, toggleShare } from "$lib/components/ui/styles";
-  import { loadCampus } from "$lib/core/campus/campus";
   import {
     commuteSessions,
     examStop,
@@ -32,8 +33,9 @@
   import type { Day } from "$lib/core/types";
   import { catalog, resource, session } from "$lib/data";
   import { examDay, matchFinals } from "$lib/features/finals/finals";
+  import { loadFloorPlans, loadWalkingCampus } from "./campus-data";
   import CampusMap from "./CampusMap.svelte";
-  import { daySummary, legId, legText, mapPins, mapRoutes } from "./commute-view";
+  import { daySummary, legId, legText, mapPins, mapRoutes, shownFloors } from "./commute-view";
 
   let {
     open = $bindable(false),
@@ -56,11 +58,16 @@
   } = $props();
 
   const termId = $derived(term.meta.id);
-  const campus = resource(() => (open ? loadCampus() : null));
+  const campus = resource(() => (open ? loadWalkingCampus() : null));
+  /** The campus has the inside of the buildings: this student is signed in and the catalog carries it. */
+  const indoors = $derived(campus.value?.indoor !== undefined);
   let mode = $state<"classes" | "finals">("classes");
   let pickedDay = $state<Day | null>(null);
   let pickedMini = $state<number | null>(null);
   let selected = $state<string | null>(null);
+  /** The building whose floors the student is choosing among, and the floors picked so far by building. */
+  let focused = $state<string | null>(null);
+  let picked = $state<Record<string, string>>({});
 
   // Each opening starts from what the schedule page asked for.
   $effect(() => {
@@ -135,11 +142,40 @@
   const routes = $derived(mapRoutes(legs));
   const fitKey = $derived(`${mode}|${mini}|${day}|${view.schedule?.id ?? ""}|${stops.map((s) => s.key).join()}`);
 
-  // A selection belongs to the day it was made on.
+  // A selection, and the floors picked, belong to the day they were made on.
   $effect(() => {
     void fitKey;
     selected = null;
+    focused = null;
+    picked = {};
   });
+
+  // Floor plans: one floor a building, for the buildings with something on them (commute-view's shownFloors) and
+  // the one whose floors are being looked through, which starts on its entrance level.
+  const floors = $derived.by(() => {
+    const map = campus.value;
+    if (map?.indoor === undefined) return [];
+    const shown = shownFloors(stops, legs, selected, picked);
+    const building = focused === null ? undefined : map.byCode.get(focused);
+    if (building !== undefined && !shown.has(building.code)) {
+      const level = building.entry ?? building.floors.at(0);
+      if (level !== undefined) shown.set(building.code, level);
+    }
+    return [...shown].map(([code, level]) => `${code}-${level}`).toSorted();
+  });
+  const floorKey = $derived(floors.join());
+  const plans = resource(() => {
+    const map = campus.value;
+    return map === undefined || floorKey === "" ? null : loadFloorPlans(map, floorKey.split(","));
+  });
+
+  function select(id: string | null): void {
+    selected = id;
+    // Picking a class shows its building's floors to switch between; a walk has several buildings, so none.
+    const stop = stops.find((s) => s.key === id);
+    const building = stop?.place.kind === "building" ? stop.place.building : null;
+    focused = indoors && building !== null && building.floors.length > 0 ? building.code : null;
+  }
 
   function issues(p: DayPlan): Leg["level"] {
     if (p.legs.some((leg) => leg.level === "late")) return "late";
@@ -162,7 +198,7 @@
         aria-pressed={selected === stop.key}
         aria-label="Show stop {numbers.get(stop.key)} on the map"
         disabled={stop.place.kind !== "building"}
-        onclick={() => (selected = selected === stop.key ? null : stop.key)}>{numbers.get(stop.key)}</button
+        onclick={() => select(selected === stop.key ? null : stop.key)}>{numbers.get(stop.key)}</button
       >
       <div class="min-w-0 flex-1">
         <p class="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -190,7 +226,12 @@
             {stop.place.label}
           {/if}
           {#if stop.place.kind === "building"}
-            <span class="text-muted">&middot; {stop.place.building.name}{stop.note ? `, ${stop.note}` : ""}</span>
+            {@const spot = stop.place.spot}
+            <span class="text-muted"
+              >&middot; {spot?.aliases[0] ? `${spot.aliases[0]}, ` : ""}{stop.place.building.name}{spot
+                ? `, floor ${spot.level}`
+                : ""}{stop.note ? `, ${stop.note}` : ""}</span
+            >
           {:else if stop.place.kind === "unknown"}
             <span class="text-muted">&middot; not on the map</span>
           {/if}
@@ -213,7 +254,7 @@
         type="button"
         class="flex w-full items-start gap-2 rounded-field px-2.5 py-1.5 text-left hover:bg-hover"
         aria-pressed={selected === id}
-        onclick={() => (selected = selected === id ? null : id)}
+        onclick={() => select(selected === id ? null : id)}
       >
         {#if warned}
           <TriangleAlert aria-hidden="true" class="mt-0.5 size-4 shrink-0 {toneText[text.tone]}" />
@@ -223,6 +264,9 @@
         <span class="min-w-0 flex-1">
           <span class="block text-body-2 {text.tone === 'quiet' ? 'text-muted' : 'text-strong'}">{text.main}</span>
           <span class="block text-label-md font-normal {warned ? toneText[text.tone] : 'text-muted'}">{text.note}</span>
+          {#if text.route}
+            <span class="block text-label-md font-normal text-muted">{text.route}</span>
+          {/if}
         </span>
       </button>
       {#if selected === id && directions}
@@ -234,7 +278,7 @@
             class="inline-flex items-center gap-1 text-accent-ink underline underline-offset-2"
             >Directions in CMU Maps<ExternalLink aria-hidden="true" class="size-3.5" /></a
           >
-          <span class="text-muted">with the way through the buildings</span>
+          {#if !indoors}<span class="text-muted">with the way through the buildings</span>{/if}
         </p>
       {/if}
     </div>
@@ -311,8 +355,13 @@
           {pins}
           {routes}
           {selected}
-          onselect={(id) => (selected = id)}
+          onselect={select}
           {fitKey}
+          plans={plans.value ?? []}
+          building={focused}
+          onbuilding={(code) => (focused = code)}
+          onfloor={(code, level) => (picked = { ...picked, [code]: level })}
+          follow
           label={mode === "finals"
             ? "Campus map with your final exams"
             : `Campus map with ${day === null ? "your" : `${DAY_LONG[day]}'s`} classes`}
@@ -372,11 +421,19 @@
         {/each}
         {#if legs.length > 0}
           <p class="text-label-md font-normal text-muted">
-            Times are estimates of a steady walk from room to room. They follow outdoor paths and allow for stairs and
-            corridors, but don't know the shortcuts through buildings.
-            <a href="https://cmumaps.com" target="_blank" rel="noopener" class="text-accent-ink underline underline-offset-2"
-              >CMU Maps</a
-            > has those.
+            {#if indoors}
+              Walks follow
+              <a href="https://cmumaps.com" target="_blank" rel="noopener" class="text-accent-ink underline underline-offset-2"
+                >CMU Maps</a
+              >' routes from room to room, through the buildings, at a steady pace. Packing up and waiting for an
+              elevator aren't counted. Select a walk or a class to see its floors.
+            {:else}
+              Times are estimates of a steady walk from room to room. They follow outdoor paths and allow for stairs
+              and corridors, but don't know the shortcuts through buildings.
+              <a href="https://cmumaps.com" target="_blank" rel="noopener" class="text-accent-ink underline underline-offset-2"
+                >CMU Maps</a
+              > has those.
+            {/if}
           </p>
         {/if}
       {/if}
