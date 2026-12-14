@@ -14,6 +14,7 @@ import {
   longestDirect,
   mapPins,
   mapRoutes,
+  placesSummary,
   shownFloors,
 } from "./commute-view.ts";
 
@@ -138,6 +139,21 @@ describe("the map's markers and routes", () => {
     const longest = longestDirect([plan, { ...plan, day: 2 }]);
     expect([longest?.leg.to.code, longest?.days]).toEqual(["21-241", [0, 2]]);
     expect(longestDirect([planDay(campus, 0, [stops[0] as Stop])])).toBeNull();
+  });
+});
+
+describe("every place at once", () => {
+  it("counts the meetings and their buildings, and says when each meets on its marker", () => {
+    const stops = [
+      { ...stop("15-122", "POS 153", at(9)), when: "MW 9:00 AM" },
+      stop("21-241", "POS 152", at(10)),
+      stop("76-101", "MI 348", at(11)),
+      stop("05-391", "remote", at(12)),
+    ];
+    expect(placesSummary(stops)).toBe("4 class meetings in 2 buildings");
+    expect(placesSummary(stops.slice(0, 1))).toBe("1 class meeting in 1 building");
+    expect(placesSummary(stops.slice(3))).toBe("1 class meeting");
+    expect(mapPins(stops)[0]?.title).toBe("1. 15-122 Lec 1, POS 153, MW 9:00 AM");
   });
 });
 

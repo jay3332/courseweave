@@ -16,6 +16,7 @@
   import Skeleton from "$lib/components/ui/Skeleton.svelte";
   import { codeLink, toggleShare } from "$lib/components/ui/styles";
   import {
+    allClassStops,
     commuteSessions,
     examStop,
     planDay,
@@ -35,7 +36,7 @@
   import { examDay, matchFinals } from "$lib/features/finals/finals";
   import { loadFloorPlans, loadWalkingCampus } from "./campus-data";
   import CampusMap from "./CampusMap.svelte";
-  import { daySummary, legId, legText, mapPins, mapRoutes, shownFloors } from "./commute-view";
+  import { daySummary, legId, legText, mapPins, mapRoutes, placesSummary, shownFloors } from "./commute-view";
 
   let {
     open = $bindable(false),
@@ -63,6 +64,8 @@
   const indoors = $derived(campus.value?.indoor !== undefined);
   let mode = $state<"classes" | "finals">("classes");
   let pickedDay = $state<Day | null>(null);
+  /** "All" is picked: every place the classes meet at once, with no walks. */
+  let pickedAll = $state(false);
   let pickedMini = $state<number | null>(null);
   let selected = $state<string | null>(null);
   /** The building whose floors the student is choosing among, and the floors picked so far by building. */
@@ -73,6 +76,7 @@
   $effect(() => {
     if (!open) return;
     pickedDay = startDay ?? null;
+    pickedAll = false;
     pickedMini = startMini ?? null;
     mode = "classes";
     selected = null;
@@ -93,6 +97,11 @@
     return (week.find((p) => p.day === today) ?? week.at(0))?.day ?? null;
   });
   const plan = $derived(week.find((p) => p.day === day) ?? null);
+  // Every place at once: when "All" is picked, and when no class has a set time, so there are no days to show.
+  const everywhere = $derived(
+    campus.value === undefined ? [] : allClassStops(campus.value, view.placed, term.meta.minis),
+  );
+  const all = $derived(pickedAll || (week.length === 0 && everywhere.length > 0));
   const located = $derived(week.some((p) => p.stops.some((s) => s.place.kind === "building")));
 
   // Final exams: the registrar's schedule and the student's SIO import, matched as the final exams dialog does.
@@ -127,10 +136,14 @@
       .map(([date, stops]) => ({ date, plan: planDay(map, 0, stops) }));
   });
 
-  // What the list and the map show: one day of classes, or every exam day.
+  // What the list and the map show: one day of classes, every place they meet, or every exam day.
   const groups = $derived.by((): { key: string; title: string; summary: string; plan: DayPlan }[] => {
     if (mode === "finals") {
       return examDays.map(({ date, plan: p }) => ({ key: date, title: examDay(date), summary: daySummary(p, "exam"), plan: p }));
+    }
+    if (all) {
+      const everything: DayPlan = { day: 0, stops: everywhere, legs: [], walking: 0 };
+      return [{ key: "all", title: "All classes", summary: placesSummary(everywhere), plan: everything }];
     }
     return plan === null ? [] : [{ key: `day-${plan.day}`, title: DAY_LONG[plan.day], summary: daySummary(plan), plan }];
   });
@@ -140,7 +153,9 @@
   const legInto = $derived(new Map(legs.map((leg) => [leg.to.key, leg])));
   const pins = $derived(mapPins(stops));
   const routes = $derived(mapRoutes(legs));
-  const fitKey = $derived(`${mode}|${mini}|${day}|${view.schedule?.id ?? ""}|${stops.map((s) => s.key).join()}`);
+  const fitKey = $derived(
+    `${mode}|${all ? "all" : `${mini}|${day}`}|${view.schedule?.id ?? ""}|${stops.map((s) => s.key).join()}`,
+  );
 
   // A selection, and the floors picked, belong to the day they were made on.
   $effect(() => {
@@ -206,7 +221,9 @@
             <a href={coursePath(stop.code, termId)} class="{codeLink} text-label-lg">{stop.code}</a>
             <span class="text-body-2 text-ink">{stop.part}</span>
           </span>
-          <span class="tabular text-body-2 whitespace-nowrap text-ink">{formatTimeRange(stop.start, stop.end)}</span>
+          <span class="tabular text-body-2 whitespace-nowrap text-ink"
+            >{stop.when ?? formatTimeRange(stop.start, stop.end)}</span
+          >
         </p>
         <p class="text-body-2 {stop.place.kind === 'building' ? 'text-ink' : 'text-muted'}">
           {#if url}
@@ -308,7 +325,7 @@
             { value: "finals", label: "Final exams" },
           ]}
         />
-        {#if mode === "classes" && sessions.length > 1}
+        {#if mode === "classes" && sessions.length > 1 && !all}
           <SegmentedControl
             label="Session"
             size="sm"
@@ -322,13 +339,23 @@
       </div>
       {#if mode === "classes" && week.length > 0}
         <div class="flex gap-1.5" role="group" aria-label="Day">
+          <button
+            type="button"
+            class={toggleShare}
+            aria-pressed={all}
+            title="Every place your classes meet"
+            onclick={() => (pickedAll = true)}>All</button
+          >
           {#each week as p (p.day)}
             {@const level = issues(p)}
             <button
               type="button"
               class="{toggleShare} gap-1.5"
-              aria-pressed={p.day === day}
-              onclick={() => (pickedDay = p.day)}
+              aria-pressed={!all && p.day === day}
+              onclick={() => {
+                pickedAll = false;
+                pickedDay = p.day;
+              }}
             >
               <span class="sm:hidden">{DAY_SHORT[p.day]}</span>
               <span class="max-sm:hidden lg:hidden">{DAY_LONG[p.day]}</span>
@@ -364,7 +391,7 @@
           follow
           label={mode === "finals"
             ? "Campus map with your final exams"
-            : `Campus map with ${day === null ? "your" : `${DAY_LONG[day]}'s`} classes`}
+            : `Campus map with ${all ? "all your" : day === null ? "your" : `${DAY_LONG[day]}'s`} classes`}
           class="h-full w-full"
         />
       {:else if campus.status === "error"}
@@ -381,7 +408,7 @@
         <p class="text-body-2 text-muted">
           Add courses and choose their sections to see where they meet and the walks between them.
         </p>
-      {:else if mode === "classes" && week.length === 0}
+      {:else if mode === "classes" && week.length === 0 && !all}
         <p class="text-body-2 text-muted">None of this schedule's sections has a set meeting time.</p>
       {:else if mode === "finals" && registrar.status === "loading" && registrar.value === undefined}
         <Skeleton variant="text" lines={3} />

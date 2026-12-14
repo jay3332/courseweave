@@ -91,7 +91,7 @@ export function mapPins(stops: readonly Stop[]): MapPin[] {
       building: stop.place.building.code,
       label: String(index + 1),
       color: stop.color,
-      title: `${index + 1}. ${stop.code} ${stop.part}, ${stop.place.label}, ${formatTime(stop.start)}`,
+      title: `${index + 1}. ${stop.code} ${stop.part}, ${stop.place.label}, ${stop.when ?? formatTime(stop.start)}`,
       ...(stop.place.spot === undefined
         ? {}
         : {
@@ -207,4 +207,15 @@ export function shownFloors(
   if (stop !== undefined) show(spot(stop));
   for (const each of stops) show(spot(each));
   return shown;
+}
+
+/** "9 class meetings in 5 buildings", for the list of every place a schedule's classes meet. */
+export function placesSummary(stops: readonly Stop[]): string {
+  const buildings = new Set<string>();
+  for (const stop of stops) {
+    if (stop.place.kind === "building") buildings.add(stop.place.building.code);
+  }
+  const meetings = `${stops.length} class ${stops.length === 1 ? "meeting" : "meetings"}`;
+  if (buildings.size === 0) return meetings;
+  return `${meetings} in ${buildings.size} ${buildings.size === 1 ? "building" : "buildings"}`;
 }

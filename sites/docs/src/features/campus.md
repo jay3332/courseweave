@@ -22,6 +22,9 @@ deployment whose catalog lacks that data) walks are the outdoor estimate describ
 - **Classes**, one day at a time (the days that have a class; a dot marks a day with a rushed walk). With a mini
   course in the schedule there is a switch between the minis, because each half of the semester has its own days:
   a mini's classes are left out of the other half.
+- **All**, beside the days: every place the schedule's classes meet at once, whatever the day or the mini, each
+  with when it meets and no walks (`allClassStops`). For seeing where everything is. It is also what shows when no
+  class has a set time.
 - **Final exams**, every exam day at once, from the same matching the final exams dialog does (`matchFinals`).
 - The list is the day in order: each stop with its number, time and room, and between two stops the move from one
   to the other. The map (`CampusMap.svelte`, drawn by the site itself as SVG, with pan and zoom) shows the same

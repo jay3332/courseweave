@@ -7,7 +7,7 @@
 // minutes after midnight.
 import { sectionLabel } from "../blocks.ts";
 import type { ResolvedEntry } from "../state/schedule-view.ts";
-import { isScheduled } from "../time.ts";
+import { formatDays, formatTimeRange, isScheduled } from "../time.ts";
 import type { Day, Section } from "../types.ts";
 import type { Campus } from "./campus.ts";
 import {
@@ -55,6 +55,8 @@ export interface Stop {
   place: Place;
   /** Something to say beside the place: an exam held in several rooms is listed by the first of them. */
   note?: string;
+  /** When it meets, in words, for a stop that stands for every day of a meeting: "MWF 9:30-10:50 AM, Mini 3". */
+  when?: string;
 }
 
 export type LegLevel = "ok" | "tight" | "late";
@@ -246,6 +248,43 @@ export function classStops(
     }
   }
   return sortStops(stops);
+}
+
+/**
+ * Every place a schedule's classes meet, whatever the day or the mini: one stop for each meeting of each chosen
+ * section, in the schedule's order, saying when it meets. For seeing where everything is rather than for planning
+ * walks, so a meeting with no set time is listed too.
+ */
+export function allClassStops(
+  campus: Campus,
+  entries: readonly ResolvedEntry[],
+  minis: readonly { number: number; name: string }[] = [],
+): Stop[] {
+  const stops: Stop[] = [];
+  for (const { course, entry, parts } of entries) {
+    if (entry.hidden) continue;
+    for (const part of parts) {
+      const mini = minis.find((m) => m.number === part.mini)?.name ?? `Mini ${part.mini}`;
+      part.meetings.forEach((meeting, index) => {
+        const time = isScheduled(meeting)
+          ? `${formatDays(meeting.days)} ${formatTimeRange(meeting.start, meeting.end)}`
+          : "Time to be announced";
+        stops.push({
+          key: `${course.id}-${part.name}-${index}`,
+          courseId: course.id,
+          code: course.code,
+          title: part.title ?? course.title,
+          part: partName(part),
+          color: entry.color,
+          start: meeting.start ?? 0,
+          end: meeting.end ?? 0,
+          place: resolvePlace(campus, meeting.building, meeting.room, part.mode),
+          when: part.mini === null ? time : `${time}, ${mini}`,
+        });
+      });
+    }
+  }
+  return stops;
 }
 
 export function planDay(campus: Campus, day: Day, stops: readonly Stop[]): DayPlan {

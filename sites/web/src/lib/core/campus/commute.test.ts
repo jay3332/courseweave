@@ -8,6 +8,7 @@ import type { Course, Day, Section, TermData } from "../types.ts";
 import data from "./campus.json" with { type: "json" };
 import { indexCampus } from "./campus.ts";
 import {
+  allClassStops,
   classStops,
   commuteSessions,
   examStop,
@@ -298,6 +299,34 @@ describe("a schedule's walks", () => {
   it("leaves hidden courses out", () => {
     const { placed } = view(courses, ["21241"]);
     expect(walkIssues(campus, placed, MINIS)).toEqual([]);
+  });
+
+  it("lists every place the classes meet, whatever the day", () => {
+    const { placed } = view(courses);
+    expect(
+      allClassStops(campus, placed).map((s) => `${s.code} ${s.part}: ${s.when}: ${s.place.label}`),
+    ).toEqual([
+      "15-122 Lec 1: MW 9:00\u20139:50 AM: POS 153",
+      "15-122 Rec A: F 9:00\u20139:50 AM: GHC 4215",
+      "21-241 Lec 1: MWF 10:00\u201310:50 AM: MI 348",
+      "76-101 Sec A: TR 9:00\u20139:50 AM: Room to be announced",
+    ]);
+    // The same key as a day's stop for that meeting, and nothing for a hidden course.
+    expect(allClassStops(campus, placed)[0]?.key).toBe(classStops(campus, placed, 0, null)[0]?.key);
+    expect(allClassStops(campus, view(courses, ["21241"]).placed)).toHaveLength(3);
+
+    const odd = [
+      course("70100", [section("A1", [0], at(10), "MI 348", { kind: "section", mini: 1 })]),
+      course("99101", [
+        {
+          ...section("A", [], at(10), "TEP 2700", { kind: "section" }),
+          meetings: [{ days: [], start: null, end: null, building: "TEP", room: "2700" }],
+        },
+      ]),
+    ];
+    expect(
+      allClassStops(campus, view(odd).placed, MINIS).map((s) => `${s.when}: ${s.place.label}`),
+    ).toEqual(["M 10:00\u201310:50 AM, Mini 1: MI 348", "Time to be announced: TEP 2700"]);
   });
 
   it("plans each mini on its own when the schedule has a mini course", () => {
