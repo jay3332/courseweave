@@ -98,7 +98,7 @@
   const TONE_ORDER = { quiet: 0, ok: 1, tight: 2, late: 3 } as const;
   const hintId = $props.id();
 
-  let root = $state<HTMLDivElement>();
+  let root = $state<HTMLDivElement | null>();
   let width = $state(0);
   let height = $state(0);
   let view = $state.raw<View>({ scale: 1, x: 0, y: 0 });
@@ -665,12 +665,13 @@
   }
 
   // The floor on show is kept in sight in the switcher, which scrolls when a building has more floors than fit.
-  let floorList = $state<HTMLDivElement>();
+  // (When the switcher goes away the binding leaves null here, not undefined: test for either.)
+  let floorList = $state<HTMLDivElement | null>();
   $effect(() => {
     const list = floorList;
     void (chosen === null ? null : sheets.get(chosen)?.plan.level);
     void width;
-    if (list === undefined) return;
+    if (list === undefined || list === null) return;
     const pressed = list.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (pressed === null) return;
     const box = list.getBoundingClientRect();
@@ -696,7 +697,7 @@
   // markup can't promise.
   $effect(() => {
     const el = root;
-    if (el === undefined) return;
+    if (el === undefined || el === null) return;
     const onwheel = (event: WheelEvent): void => {
       if (onControl(event)) return;
       event.preventDefault();

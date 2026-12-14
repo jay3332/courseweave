@@ -242,7 +242,7 @@
 {/snippet}
 
 {#snippet legRow(leg: Leg)}
-  {@const text = legText(leg)}
+  {@const text = legText(leg, mode === "finals" ? "exams" : "classes")}
   {@const id = legId(leg)}
   {@const directions = directionsUrl(leg.from.place, leg.to.place)}
   {@const warned = leg.level !== "ok"}
@@ -419,21 +419,13 @@
             </ol>
           </section>
         {/each}
-        {#if legs.length > 0}
+        {#if legs.length > 0 && !indoors}
           <p class="text-label-md font-normal text-muted">
-            {#if indoors}
-              Walks follow
-              <a href="https://cmumaps.com" target="_blank" rel="noopener" class="text-accent-ink underline underline-offset-2"
-                >CMU Maps</a
-              >' routes from room to room, through the buildings, at a steady pace. Packing up and waiting for an
-              elevator aren't counted. Select a walk or a class to see its floors.
-            {:else}
-              Times are estimates of a steady walk from room to room. They follow outdoor paths and allow for stairs
-              and corridors, but don't know the shortcuts through buildings.
-              <a href="https://cmumaps.com" target="_blank" rel="noopener" class="text-accent-ink underline underline-offset-2"
-                >CMU Maps</a
-              > has those.
-            {/if}
+            Times are estimates of a steady walk from room to room. They follow outdoor paths and allow for stairs and
+            corridors, but don't know the shortcuts through buildings.
+            <a href="https://cmumaps.com" target="_blank" rel="noopener" class="text-accent-ink underline underline-offset-2"
+              >CMU Maps</a
+            > has those.
           </p>
         {/if}
       {/if}

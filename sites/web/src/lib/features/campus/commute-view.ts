@@ -18,7 +18,7 @@ export function legId(leg: Leg): string {
 export interface LegText {
   /** How long the move takes: "About 6 min walk (380 m)". */
   main: string;
-  /** How that sits in the time there is: "10 min between them: 2 min to spare". */
+  /** How that sits in the time there is: "10 min gap between classes: 2 min to spare". */
   note: string;
   /** ok: plain. tight, late: a warning. quiet: not a walk made straight from one class to the next. */
   tone: MapRoute["tone"];
@@ -33,16 +33,17 @@ function codes(stops: readonly Stop[]): string {
     : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
 }
 
-/** The time there is for a leg, in words. */
-function timeBetween(leg: Leg): string {
-  if (leg.remote.length === 0) return `${formatMinutes(leg.gap)} between them`;
+/** The time there is for a leg, in words: "10 min gap between classes". */
+function timeBetween(leg: Leg, things: string): string {
+  if (leg.remote.length === 0) return `${formatMinutes(leg.gap)} gap between ${things}`;
   return `${formatMinutes(leg.window)} clear around ${codes(leg.remote)} (remote)`;
 }
 
-export function legText(leg: Leg): LegText {
+/** `things` is what the stops are, for the wording of the gap: "classes" or "exams". */
+export function legText(leg: Leg, things = "classes"): LegText {
   const tone = leg.level === "ok" ? (leg.direct ? "ok" : "quiet") : leg.level;
   if (leg.kind === "same-room") {
-    return { main: "Same room", note: timeBetween(leg), tone, route: null };
+    return { main: "Same room", note: timeBetween(leg, things), tone, route: null };
   }
   const rough = leg.walk?.rough === true;
   const main =
@@ -50,7 +51,7 @@ export function legText(leg: Leg): LegText {
       ? `About ${formatMinutes(leg.minutes)}, same building`
       : `About ${formatMinutes(leg.minutes)} walk${leg.walk === null || rough ? "" : ` (${formatMeters(leg.walk.meters)})`}`;
   const spare = leg.window * 60 - leg.seconds;
-  let note = timeBetween(leg);
+  let note = timeBetween(leg, things);
   if (leg.level === "late") note += `: about ${formatMinutes(Math.ceil(-spare / 60))} late`;
   else if (leg.level === "tight" && spare < 0) note += ": only in a hurry";
   else if (leg.level === "tight") {

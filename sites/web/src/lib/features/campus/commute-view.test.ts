@@ -49,31 +49,34 @@ describe("legText", () => {
       first([stop("15-122", "GHC 4401", at(9)), stop("21-241", "NSH 3002", at(10))]),
     );
     expect(easy.main).toMatch(/^About \d min walk \(\d+ m\)$/u);
-    expect([easy.note, easy.tone]).toEqual(["10 min between them", "ok"]);
+    expect([easy.note, easy.tone]).toEqual(["10 min gap between classes", "ok"]);
 
     const late = legText(
       first([stop("15-122", "POS 153", at(9)), stop("21-241", "MI 348", at(10))]),
     );
-    expect(late.note).toMatch(/^10 min between them: about \d+ min late$/u);
+    expect(late.note).toMatch(/^10 min gap between classes: about \d+ min late$/u);
     expect(late.tone).toBe("late");
 
     const tight = legText(
       first([stop("15-122", "DH 2315", at(9)), stop("21-241", "TEP 3500", at(10))]),
     );
-    expect(tight.note).toMatch(/^10 min between them: (?:\d min|no time) to spare$/u);
+    expect(tight.note).toMatch(/^10 min gap between classes: (?:\d min|no time) to spare$/u);
     expect(tight.tone).toBe("tight");
 
     const hurried = legText(
       first([stop("15-122", "POS 153", at(9)), stop("21-241", "TEP 2700", at(9, 59))]),
     );
-    expect([hurried.note, hurried.tone]).toEqual(["9 min between them: only in a hurry", "tight"]);
+    expect([hurried.note, hurried.tone]).toEqual([
+      "9 min gap between classes: only in a hurry",
+      "tight",
+    ]);
   });
 
   it("is quiet about a walk with time to spend in between", () => {
     const free = legText(
       first([stop("15-122", "GHC 4401", at(9)), stop("21-241", "POS 153", at(12))]),
     );
-    expect([free.note, free.tone]).toEqual(["2 h 10 min between them", "quiet"]);
+    expect([free.note, free.tone]).toEqual(["2 h 10 min gap between classes", "quiet"]);
   });
 
   it("covers rooms in one building, one room, and a remote class in between", () => {
