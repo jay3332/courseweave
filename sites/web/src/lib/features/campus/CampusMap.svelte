@@ -77,7 +77,8 @@
     onfloor?: (building: string, level: string) => void;
     /** Move the view to the selected marker or route whenever `selected` changes to one. */
     follow?: boolean;
-    /** Sets the map's size: it fills the box this gives it. */
+    /** Sets the map's size: it fills the box this gives it. The map has no frame of its own (no border, square
+     *  corners), so it sits flush in a panel; a page that wants one adds it here. */
     class?: string;
   } = $props();
 
@@ -721,7 +722,7 @@
   aria-label={label}
   aria-describedby={hintId}
   tabindex="0"
-  class="campus-map relative touch-none overflow-hidden rounded-card border border-line select-none focus-visible:-outline-offset-2 {dragging
+  class="campus-map relative touch-none overflow-hidden select-none focus-visible:-outline-offset-2 {dragging
     ? 'cursor-grabbing'
     : 'cursor-grab'} {className}"
   {onpointerdown}
