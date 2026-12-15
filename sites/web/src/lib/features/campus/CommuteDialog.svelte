@@ -36,7 +36,16 @@
   import { examDay, matchFinals } from "$lib/features/finals/finals";
   import { loadFloorPlans, loadWalkingCampus } from "./campus-data";
   import CampusMap from "./CampusMap.svelte";
-  import { daySummary, legId, legText, mapPins, mapRoutes, placesSummary, shownFloors } from "./commute-view";
+  import {
+    daySummary,
+    legId,
+    legText,
+    mapPins,
+    mapRoutes,
+    placeNote,
+    placesSummary,
+    shownFloors,
+  } from "./commute-view";
 
   let {
     open = $bindable(false),
@@ -51,7 +60,7 @@
     term: Term;
     view: ScheduleView;
     scheduleName: string;
-    /** The day to open on, such as the day of a rush picked on the schedule page; else today or the first day. */
+    /** The day to open on, such as the day of a rush picked on the schedule page; else every place at once. */
     startDay?: Day | null;
     /** The mini to open on, when the schedule has mini courses; else the one under way. */
     startMini?: number | null;
@@ -64,19 +73,19 @@
   const indoors = $derived(campus.value?.indoor !== undefined);
   let mode = $state<"classes" | "finals">("classes");
   let pickedDay = $state<Day | null>(null);
-  /** "All" is picked: every place the classes meet at once, with no walks. */
-  let pickedAll = $state(false);
+  /** "All" is picked, as it is to begin with: every place the classes meet at once, with no walks. */
+  let pickedAll = $state(true);
   let pickedMini = $state<number | null>(null);
   let selected = $state<string | null>(null);
   /** The building whose floors the student is choosing among, and the floors picked so far by building. */
   let focused = $state<string | null>(null);
   let picked = $state<Record<string, string>>({});
 
-  // Each opening starts from what the schedule page asked for.
+  // Each opening starts from what the schedule page asked for: a day, or else the whole schedule's places.
   $effect(() => {
     if (!open) return;
     pickedDay = startDay ?? null;
-    pickedAll = false;
+    pickedAll = (startDay ?? null) === null;
     pickedMini = startMini ?? null;
     mode = "classes";
     selected = null;
@@ -151,7 +160,11 @@
   const legs = $derived(groups.flatMap((g) => g.plan.legs));
   const numbers = $derived(new Map(stops.map((s, i) => [s.key, i + 1])));
   const legInto = $derived(new Map(legs.map((leg) => [leg.to.key, leg])));
-  const pins = $derived(mapPins(stops));
+  /** The day each exam is on, for its marker: exam days are all on the map at once. */
+  const examDates = $derived(
+    new Map(examDays.flatMap(({ date, plan: p }) => p.stops.map((s) => [s.key, examDay(date)] as const))),
+  );
+  const pins = $derived(mapPins(stops, mode === "finals" ? examDates : undefined));
   const routes = $derived(mapRoutes(legs));
   const fitKey = $derived(
     `${mode}|${all ? "all" : `${mini}|${day}`}|${view.schedule?.id ?? ""}|${stops.map((s) => s.key).join()}`,
@@ -243,12 +256,7 @@
             {stop.place.label}
           {/if}
           {#if stop.place.kind === "building"}
-            {@const spot = stop.place.spot}
-            <span class="text-muted"
-              >&middot; {spot?.aliases[0] ? `${spot.aliases[0]}, ` : ""}{stop.place.building.name}{spot
-                ? `, floor ${spot.level}`
-                : ""}{stop.note ? `, ${stop.note}` : ""}</span
-            >
+            <span class="text-muted">&middot; {placeNote(stop)}</span>
           {:else if stop.place.kind === "unknown"}
             <span class="text-muted">&middot; not on the map</span>
           {/if}
@@ -401,7 +409,9 @@
       {/if}
     </div>
 
-    <div class="flex flex-col gap-4 px-5 pt-3 pb-5 sm:px-6 lg:overflow-y-auto">
+    <!-- Positioned, so the links' text for screen readers scrolls with the list instead of standing past the
+         dialog's edge, where it would give the dialog room to be scrolled. -->
+    <div class="relative flex flex-col gap-4 px-5 pt-3 pb-5 sm:px-6 lg:overflow-y-auto">
       {#if campus.value === undefined && campus.status !== "error"}
         <Skeleton variant="text" lines={4} />
       {:else if mode === "classes" && view.placed.length === 0}

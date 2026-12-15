@@ -11,11 +11,16 @@
   enough for rooms to read, a building with a plan is drawn as that floor: its rooms, the room a marker is in tinted,
   and the parts of a route that are on another floor of it drawn faint. A building with floors opens a floor
   switcher when clicked; the page decides which plans to load and pass.
+
+  A marker under the mouse, holding the keyboard's focus or just tapped shows its details in a tooltip: one panel
+  for the whole map, in the page's top layer so the map's edge doesn't cut it off.
 -->
 <script lang="ts">
   import { Maximize, Minus, Plus, X } from "@lucide/svelte";
   import { untrack } from "svelte";
+  import { hidePanel, place, showPanel } from "$lib/components/ui/floating";
   import IconButton from "$lib/components/ui/IconButton.svelte";
+  import { panelSurface } from "$lib/components/ui/styles";
   import { findBuilding, WAY, type Box, type Building, type Campus, type Point } from "$lib/core/campus/campus";
   import { buildingOf, type FloorPlan, type RoomKind } from "$lib/core/campus/indoor";
   import { colorIndex } from "$lib/core/colors";
@@ -569,6 +574,134 @@
 
   $effect(() => () => cancelAnimationFrame(frame));
 
+  // --- Marker details -----------------------------------------------------------------------------------------------
+
+  /** How long the mouse rests on a marker before its details show, and how soon after others they show at once. */
+  const TIP_DELAY = 120;
+  const TIP_WARM = 300;
+  /** The marker whose details are on show, and its button. Held: shown by a tap, which has no hover to end it. */
+  let tipped = $state.raw<{ id: string; anchor: HTMLElement; held: boolean } | null>(null);
+  let tipPanel = $state<HTMLDivElement | null>();
+  let tipTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The marker the mouse is resting on, until its details show. */
+  let tipWaiting: string | null = null;
+  let tipHiddenAt = 0;
+  /** What the map was last pressed with: "mouse", "touch", "pen", or "" for the keyboard. */
+  let pressedWith = "";
+
+  function showTip(id: string, anchor: HTMLElement, wait = 0, held = false): void {
+    clearTimeout(tipTimer);
+    tipWaiting = null;
+    if (wait === 0 || tipped !== null || performance.now() - tipHiddenAt < TIP_WARM) {
+      tipped = { id, anchor, held };
+      return;
+    }
+    tipWaiting = id;
+    tipTimer = setTimeout(() => {
+      tipWaiting = null;
+      tipped = { id, anchor, held };
+    }, wait);
+  }
+
+  /** Puts the details away: one marker's, leaving any other's alone, or whichever are showing. */
+  function hideTip(id: string | null = null): void {
+    if (id === null || tipWaiting === id) {
+      clearTimeout(tipTimer);
+      tipWaiting = null;
+    }
+    if (tipped === null || (id !== null && tipped.id !== id)) return;
+    tipped = null;
+    tipHiddenAt = performance.now();
+  }
+
+  /** The marker with its details on show, as it is drawn now. */
+  const tip = $derived.by(() => {
+    const id = tipped?.id;
+    if (id === undefined) return null;
+    return markers.find((m) => m.pin.id === id && m.pin.detail !== undefined) ?? null;
+  });
+  const tipOpen = $derived(tip !== null);
+
+  /** Sets the panel over its marker, or out of sight when the marker is: off the map's edge, or under something. */
+  function placeTip(): void {
+    const panel = tipPanel;
+    const el = root;
+    if (tipped === null || panel === undefined || panel === null || el === undefined || el === null) return;
+    const box = tipped.anchor.getBoundingClientRect();
+    const over = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    const seen = tipped.anchor.isConnected && over !== null && el.contains(over);
+    panel.style.visibility = seen ? "" : "hidden";
+    if (!seen) return;
+    place(tipped.anchor, panel, { placement: "top", offset: 8 });
+    // Over the map where it fits, not out past the map's side.
+    const map = el.getBoundingClientRect();
+    const size = panel.getBoundingClientRect();
+    if (size.width + 16 > map.width) return;
+    const left = Math.min(Math.max(size.left, map.left + 8), map.right - 8 - size.width);
+    panel.style.left = `${Math.round(left)}px`;
+  }
+
+  $effect(() => {
+    const panel = tipPanel;
+    if (!tipOpen || panel === undefined || panel === null) return;
+    showPanel(panel);
+    const outside = (event: Event): void => {
+      if (event.target instanceof Node && root?.contains(event.target) !== true) hideTip();
+    };
+    const onkey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") hideTip();
+    };
+    window.addEventListener("scroll", placeTip, { capture: true, passive: true });
+    window.addEventListener("resize", placeTip, { passive: true });
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", onkey);
+    return () => {
+      window.removeEventListener("scroll", placeTip, { capture: true });
+      window.removeEventListener("resize", placeTip);
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", onkey);
+      hidePanel(panel);
+    };
+  });
+
+  /** The keyboard has reached a marker the map was moved away from: the map slides over to it. */
+  function reveal(marker: HTMLElement): void {
+    const box = root?.getBoundingClientRect();
+    if (box === undefined) return;
+    const at = marker.getBoundingClientRect();
+    const pad = Math.min(48, box.width / 4, box.height / 4);
+    const short = (low: number, high: number, from: number, to: number): number =>
+      low < from + pad ? from + pad - low : high > to - pad ? to - pad - high : 0;
+    const dx = short(at.left, at.right, box.left, box.right);
+    const dy = short(at.top, at.bottom, box.top, box.bottom);
+    if (dx === 0 && dy === 0) return;
+    untouched = false;
+    flyTo(keepInside(panBy(view, dx, dy), size(), campus.bounds));
+    // The browser may have scrolled the page toward where the marker was, out of sight: back to the map.
+    requestAnimationFrame(() => root?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  }
+
+  // The panel keeps to its marker as the map moves under it and as the marker's place in its block changes.
+  $effect(() => {
+    void view;
+    void tip;
+    if (tipOpen) placeTip();
+  });
+
+  // Details shown by a tap go when something else is picked, and any go with the markers they were among.
+  $effect(() => {
+    const id = selected;
+    untrack(() => {
+      if (tipped?.held === true && tipped.id !== id) hideTip();
+    });
+  });
+  $effect(() => {
+    void fitKey;
+    untrack(() => hideTip());
+  });
+
+  $effect(() => () => clearTimeout(tipTimer));
+
   // --- Input --------------------------------------------------------------------------------------------------------
 
   const pointers = new Map<number, Point>();
@@ -594,6 +727,9 @@
   }
 
   function onpointerdown(event: PointerEvent): void {
+    pressedWith = event.pointerType;
+    // A press anywhere but on the marker whose details are showing puts them away.
+    if (tipped !== null && event.target !== tipped.anchor) hideTip();
     if ((event.pointerType === "mouse" && event.button !== 0) || onControl(event)) return;
     cancelAnimationFrame(frame);
     if (pointers.size === 0) {
@@ -613,6 +749,7 @@
       if (!far && Math.abs(now.spread - gesture.spread) <= 4) return;
       gesture.moved = true;
       dragging = true;
+      hideTip();
     }
     // Keeps the drag going past the map's edge, and through anything redrawn under the pointer.
     if (root?.hasPointerCapture(event.pointerId) === false) {
@@ -652,6 +789,7 @@
   }
 
   function onkeydown(event: KeyboardEvent): void {
+    pressedWith = "";
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const step = 80;
     if (event.key === "ArrowLeft") move(panBy(view, step, 0));
@@ -712,7 +850,9 @@
   });
 </script>
 
-<!-- The map takes focus so the keyboard can move it; its markers and routes are buttons of their own. -->
+<!-- The map takes focus so the keyboard can move it; its markers and routes are buttons of their own. Its box clips
+     without being a scroller (overflow: clip): a browser bringing a focused marker into view would scroll a hidden
+     one, and leave the map blank. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
   bind:this={root}
@@ -722,7 +862,7 @@
   aria-label={label}
   aria-describedby={hintId}
   tabindex="0"
-  class="campus-map relative touch-none overflow-hidden select-none focus-visible:-outline-offset-2 {dragging
+  class="campus-map relative touch-none overflow-clip select-none focus-visible:-outline-offset-2 {dragging
     ? 'cursor-grabbing'
     : 'cursor-grab'} {className}"
   {onpointerdown}
@@ -741,7 +881,10 @@
   <svg
     class="block size-full {ready ? '' : 'invisible'}"
     style={widths}
-    onclick={() => onselect?.(null)}
+    onclick={() => {
+      hideTip();
+      onselect?.(null);
+    }}
     ondblclick={(event) => zoom(event.shiftKey ? 1 / 1.8 : 1.8, local(event), true)}
   >
     <g transform={world} aria-hidden="true">
@@ -870,10 +1013,26 @@
         style="left: {x.toFixed(1)}px; top: {y.toFixed(1)}px; {pin.color === null
           ? ''
           : `--course: var(--c${colorIndex(pin.color)})`}"
-        {title}
         aria-label={title}
         aria-pressed={pin.id === emphasis}
-        onclick={() => onselect?.(pin.id)}
+        onpointerenter={(event) => {
+          if (event.pointerType !== "touch" && !dragging) showTip(pin.id, event.currentTarget, TIP_DELAY);
+        }}
+        onpointerleave={(event) => {
+          if (event.pointerType !== "touch") hideTip(pin.id);
+        }}
+        onfocus={(event) => {
+          if (!event.currentTarget.matches(":focus-visible")) return;
+          reveal(event.currentTarget);
+          showTip(pin.id, event.currentTarget);
+        }}
+        onblur={() => hideTip(pin.id)}
+        onclick={(event) => {
+          // A tap has no hover, so it shows the details itself; a click has seen them and is on to the list.
+          if (pressedWith === "touch") showTip(pin.id, event.currentTarget, 0, true);
+          else if (pressedWith !== "") hideTip();
+          onselect?.(pin.id);
+        }}
       >
         {pin.label}
       </button>
@@ -971,6 +1130,34 @@
       onclick={() => zoom(1 / 1.5, undefined, true)}
     />
     <IconButton label="Fit the map" icon={Maximize} size="sm" class="max-md:size-10" onclick={fit} />
+  </div>
+
+  <!-- A marker's details. They say what the marker's own name does, so they are kept from being read out twice. -->
+  <div
+    bind:this={tipPanel}
+    popover="manual"
+    data-floating
+    aria-hidden="true"
+    class="pointer-events-none max-w-72 {panelSurface} px-3 py-2.5 text-left"
+  >
+    {#if tip?.pin.detail}
+      {@const detail = tip.pin.detail}
+      <p class="flex items-center gap-2 text-label-lg text-strong">
+        <span
+          class="tip-number"
+          style={tip.pin.color === null ? undefined : `--course: var(--c${colorIndex(tip.pin.color)})`}
+          >{tip.pin.label}</span
+        >{detail.heading}
+      </p>
+      {#if detail.name}<p class="mt-1 text-body-2 text-ink">{detail.name}</p>{/if}
+      <p class="tabular {detail.name ? '' : 'mt-1'} text-body-2 text-ink">{detail.when}</p>
+      <p class="mt-1 text-label-md font-normal text-muted">
+        <span class="text-ink">{detail.room}</span>{#if detail.place}&nbsp;&middot; {detail.place}{/if}
+      </p>
+      {#if tip.away !== null}
+        <p class="text-label-md font-normal text-muted">The map is showing another floor of {tip.building.code}.</p>
+      {/if}
+    {/if}
   </div>
 
   <p
@@ -1287,6 +1474,23 @@
     border: 1.5px dashed color-mix(in oklab, var(--course, var(--color-muted)) 84%, var(--color-strong));
     background: color-mix(in oklab, var(--color-surface) 82%, transparent);
     color: color-mix(in oklab, var(--course, var(--color-muted)) 70%, var(--color-strong));
+  }
+
+  /* The marker again, at the head of its details. */
+  .tip-number {
+    display: grid;
+    flex: none;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 4px;
+    place-items: center;
+    border-radius: 9999px;
+    background: color-mix(in oklab, var(--course, var(--color-muted)) 84%, var(--color-strong));
+    color: var(--color-surface);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
   }
 
   .floors-key {

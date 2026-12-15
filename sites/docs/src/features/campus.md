@@ -19,17 +19,20 @@ deployment whose catalog lacks that data) walks are the outdoor estimate describ
 
 ## What the dialog shows
 
-- **Classes**, one day at a time (the days that have a class; a dot marks a day with a rushed walk). With a mini
-  course in the schedule there is a switch between the minis, because each half of the semester has its own days:
-  a mini's classes are left out of the other half.
-- **All**, beside the days: every place the schedule's classes meet at once, whatever the day or the mini, each
-  with when it meets and no walks (`allClassStops`). For seeing where everything is. It is also what shows when no
-  class has a set time.
+- **All**, which the dialog opens on: every place the schedule's classes meet at once, whatever the day or the
+  mini, each with when it meets and no walks (`allClassStops`). For seeing where everything is. (Opened from a
+  rushed walk in the rail, the dialog starts on that walk's day instead.)
+- **Classes**, one day at a time, beside All (the days that have a class; a dot marks a day with a rushed walk).
+  With a mini course in the schedule there is a switch between the minis, because each half of the semester has its
+  own days: a mini's classes are left out of the other half.
 - **Final exams**, every exam day at once, from the same matching the final exams dialog does (`matchFinals`).
 - The list is the day in order: each stop with its number, time and room, and between two stops the move from one
   to the other. The map (`CampusMap.svelte`, drawn by the site itself as SVG, with pan and zoom) shows the same
   numbers on the buildings and the walks as lines. Selecting a move in the list or on the map highlights it and
   offers CMU Maps' directions for it.
+- A marker under the mouse, or reached with the keyboard, or tapped on a touch screen, shows a tooltip: the class,
+  the course's title, when it meets (with the date, for an exam) and its room and building (`detail` on a marker,
+  from `mapPins`). It is one panel in the page's top layer, kept over the map and to its marker as the map moves.
 - A room links to its page on [CMU Maps](https://cmumaps.com) (`mapsUrl` in `core/campus/places.ts`): the room
   itself when it is a numbered room in a building CMU Maps has floors for (`cmumaps.com/GHC-4401`), else the
   building. Directions are `cmumaps.com/<to>?src=<from>&dst=<to>`. Buildings CMU Maps doesn't list get no link.

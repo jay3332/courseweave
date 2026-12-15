@@ -8,7 +8,7 @@ import {
   type Stop,
   type WalkIssue,
 } from "../../core/campus/commute.ts";
-import { DAY_SHORT, formatTime } from "../../core/time.ts";
+import { DAY_SHORT, formatTime, formatTimeRange } from "../../core/time.ts";
 import type { MapPin, MapRoute } from "./map-types.ts";
 
 export function legId(leg: Leg): string {
@@ -81,17 +81,48 @@ function listOf(items: readonly string[]): string {
     : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
-/** A numbered marker for each stop that is in a building; the numbers follow the day's order, gaps and all. */
-export function mapPins(stops: readonly Stop[]): MapPin[] {
+/**
+ * What a stop's room is in, in words: "Rashid Auditorium, Gates and Hillman Centers, floor 4, one of 3 rooms". The
+ * room's other name and its floor are CMU Maps' (signed in). Empty for a stop that isn't in a building on the map.
+ */
+export function placeNote(stop: Stop): string {
+  if (stop.place.kind !== "building") return "";
+  const { spot, building } = stop.place;
+  const parts = [
+    spot?.aliases[0],
+    building.name,
+    spot === undefined ? undefined : `floor ${spot.level}`,
+    stop.note,
+  ];
+  return parts.filter((part) => part !== undefined && part !== "").join(", ");
+}
+
+/**
+ * A numbered marker for each stop that is in a building; the numbers follow the day's order, gaps and all. `days`
+ * names the day of a stop by its key, for stops that aren't all on one day (exams): "Monday, December 14".
+ */
+export function mapPins(
+  stops: readonly Stop[],
+  days: ReadonlyMap<string, string> = new Map(),
+): MapPin[] {
   const pins: MapPin[] = [];
   stops.forEach((stop, index) => {
     if (stop.place.kind !== "building") return;
+    const day = days.get(stop.key);
+    const on = day === undefined ? "" : `${day}, `;
     pins.push({
       id: stop.key,
       building: stop.place.building.code,
       label: String(index + 1),
       color: stop.color,
-      title: `${index + 1}. ${stop.code} ${stop.part}, ${stop.place.label}, ${stop.when ?? formatTime(stop.start)}`,
+      title: `${index + 1}. ${stop.code} ${stop.part}, ${stop.place.label}, ${on}${stop.when ?? formatTime(stop.start)}`,
+      detail: {
+        heading: `${stop.code} ${stop.part}`,
+        name: stop.title === stop.code ? "" : stop.title,
+        when: `${on}${stop.when ?? formatTimeRange(stop.start, stop.end)}`,
+        room: stop.place.label,
+        place: placeNote(stop),
+      },
       ...(stop.place.spot === undefined
         ? {}
         : {

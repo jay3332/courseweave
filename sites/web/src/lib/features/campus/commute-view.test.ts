@@ -14,6 +14,7 @@ import {
   longestDirect,
   mapPins,
   mapRoutes,
+  placeNote,
   placesSummary,
   shownFloors,
 } from "./commute-view.ts";
@@ -154,6 +155,42 @@ describe("every place at once", () => {
     expect(placesSummary(stops.slice(0, 1))).toBe("1 class meeting in 1 building");
     expect(placesSummary(stops.slice(3))).toBe("1 class meeting");
     expect(mapPins(stops)[0]?.title).toBe("1. 15-122 Lec 1, POS 153, MW 9:00 AM");
+  });
+});
+
+describe("a marker's details", () => {
+  const one = {
+    ...stop("15-122", "POS 153", at(9)),
+    title: "Principles of Imperative Computation",
+  };
+
+  it("say which class it is, when it meets and what its room is in", () => {
+    expect(mapPins([one])[0]?.detail).toEqual({
+      heading: "15-122 Lec 1",
+      name: "Principles of Imperative Computation",
+      when: "9:00\u20139:50 AM",
+      room: "POS 153",
+      place: "Posner Hall",
+    });
+    expect(mapPins([{ ...one, when: "MWF 9:00 AM, Mini 3" }])[0]?.detail?.when).toBe(
+      "MWF 9:00 AM, Mini 3",
+    );
+    // A stop with no title of its own (the tests' stops) leaves the line out.
+    expect(mapPins([stop("15-122", "POS 153", at(9))])[0]?.detail?.name).toBe("");
+  });
+
+  it("name the day of a stop that has one of its own, as an exam does", () => {
+    const [pin] = mapPins([one], new Map([["15-122", "Monday, December 14"]]));
+    expect(pin?.title).toBe("1. 15-122 Lec 1, POS 153, Monday, December 14, 9:00 AM");
+    expect(pin?.detail?.when).toBe("Monday, December 14, 9:00\u20139:50 AM");
+  });
+
+  it("put the room's other name, its floor and a note after the building", () => {
+    expect(placeNote(one)).toBe("Posner Hall");
+    expect(placeNote({ ...one, note: "one of 3 rooms" })).toBe("Posner Hall, one of 3 rooms");
+    expect(placeNote(stop("05-391", "remote", at(12)))).toBe("");
+    const inside = { ...one, place: resolvePlace(INDOOR_CAMPUS, "A", "201") };
+    expect(placeNote(inside)).toMatch(/, floor 2$/u);
   });
 });
 
